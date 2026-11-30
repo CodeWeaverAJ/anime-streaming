@@ -5,6 +5,7 @@ import { use, useEffect, useState } from "react";
 import AnimeCard from "@/components/AnimeCard";
 import LibraryControls from "@/components/LibraryControls";
 import WatchlistButton from "@/components/WatchlistButton";
+import WhereToWatch from "@/components/WhereToWatch";
 import { getAnimeById, getTopAnime, getAnimeCharacters, getAnimeEpisodes, type Anime, type AnimeCharacter, type AnimeEpisode } from "@/lib/api-client";
 import { recommendSimilar } from "@/lib/recommendations";
 
@@ -240,6 +241,8 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
           </div>
         </section>
       )}
+
+      <WhereToWatch anime={anime} />
     </div>
   );
 }
