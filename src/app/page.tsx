@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import AnimeCard from "@/components/AnimeCard";
 import { getAnimeById, getSeasonNow, getTopAnime, getTopFiltered, getUpcoming, type Anime } from "@/lib/api-client";
-import { getWatchlist, type WatchlistItem } from "@/lib/watchlist";
+import { useLibrary } from "@/lib/library";
 import { recommendSimilar } from "@/lib/recommendations";
 
 function Row({ id, title, subtitle, items, href }: { id?: string; title: string; subtitle?: string; items: Anime[]; href?: string }) {
@@ -35,7 +35,7 @@ export default function Home() {
   const [movies, setMovies] = useState<Anime[]>([]);
   const [upcoming, setUpcoming] = useState<Anime[]>([]);
   const [recommended, setRecommended] = useState<Anime[]>([]);
-  const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
+  const { items: watchlist } = useLibrary();
   const [loading, setLoading] = useState(true);
   const [fromMock, setFromMock] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
@@ -57,23 +57,29 @@ export default function Home() {
       setMovies(m.data);
       setUpcoming(u.data);
       setFromMock(t.fromMock || s.fromMock || a.fromMock || m.fromMock || u.fromMock);
-      // Recommended For You: seed from the first watchlist item if there is
-      // one, otherwise from the top-rated anime (genre similarity, AI stub).
-      const wl = getWatchlist();
-      setWatchlist(wl);
-      const seed = wl.length
-        ? (await getAnimeById(String(wl[0].mal_id))).data ?? t.data[0]
-        : t.data[0];
-      if (seed) setRecommended(recommendSimilar(seed, t.data, 6));
       setLoading(false);
     })();
-    const onWl = () => setWatchlist(getWatchlist());
-    window.addEventListener("watchlist-changed", onWl);
     return () => {
       cancelled = true;
-      window.removeEventListener("watchlist-changed", onWl);
     };
   }, []);
+
+  // Recommended For You: seed from the first library item if there is one,
+  // otherwise from the top-rated anime. Re-runs when the library loads
+  // (it loads async, and from Supabase when signed in).
+  useEffect(() => {
+    if (!top.length) return;
+    let cancelled = false;
+    (async () => {
+      const seed = watchlist.length
+        ? (await getAnimeById(String(watchlist[0].mal_id))).data ?? top[0]
+        : top[0];
+      if (!cancelled && seed) setRecommended(recommendSimilar(seed, top, 6));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [watchlist, top]);
 
   const heroes = (season.length ? season : top).slice(0, 5);
   const hero = heroes[heroIndex % Math.max(heroes.length, 1)];
@@ -165,12 +171,12 @@ export default function Home() {
         <>
           <Row id="trending" title="Trending" subtitle="Most popular anime right now" items={top.slice(0, 12)} href="/browse" />
 
-          {/* Continue Watching — from the local watchlist / library */}
+          {/* Continue Watching — from your library (Supabase when signed in, browser when signed out) */}
           <section className="mt-10">
             <div className="mb-4 flex items-end justify-between">
               <div>
                 <h2 className="text-2xl font-bold text-white">Continue Watching</h2>
-                <p className="mt-1 text-xs text-[#94a3b8]">From your library — saved in your browser for now</p>
+                <p className="mt-1 text-xs text-[#94a3b8]">From your library</p>
               </div>
               <Link href="/watchlist" className="text-sm text-[#22d3ee] hover:text-white">My Library →</Link>
             </div>

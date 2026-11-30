@@ -2,25 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { getWatchlist } from "@/lib/watchlist";
+import { useState } from "react";
+import { useAuth } from "@/lib/auth";
+import { useLibrary } from "@/lib/library";
 import { isSupabaseConfigured } from "@/lib/supabase";
 
 export default function Navbar() {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    const update = () => setCount(getWatchlist().length);
-    update();
-    window.addEventListener("watchlist-changed", update);
-    window.addEventListener("storage", update);
-    return () => {
-      window.removeEventListener("watchlist-changed", update);
-      window.removeEventListener("storage", update);
-    };
-  }, []);
+  const { items } = useLibrary();
+  const count = items.length;
+  const { user } = useAuth();
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#25283a] bg-[#080910]/90 backdrop-blur">
@@ -60,14 +52,14 @@ export default function Navbar() {
           </button>
         </form>
         <div className="hidden items-center gap-3 text-sm md:flex">
-          <Link href="/notifications" className="text-[#94a3b8] hover:text-white" title="Notifications — coming soon in a later phase">
+          <Link href="/notifications" className="relative text-[#94a3b8] hover:text-white" title="Notifications">
             🔔
           </Link>
-          <Link href="/profile" className="rounded-full border border-[#25283a] bg-[#111321] px-3 py-1.5 text-[#f8fafc] hover:border-[#8b5cf6]" title="Profile — sign-in coming in a later phase">
-            Profile
+          <Link href="/profile" className="rounded-full border border-[#25283a] bg-[#111321] px-3 py-1.5 text-[#f8fafc] hover:border-[#8b5cf6]" title={user ? `Signed in as ${user.email}` : "Profile — sign in"}>
+            {user ? (user.email?.[0]?.toUpperCase() ?? "P") : "Profile"}
           </Link>
           <span
-            title={isSupabaseConfigured ? "Supabase connected" : "Supabase not configured — watchlist uses localStorage (see .env.example)"}
+            title={isSupabaseConfigured ? "Supabase connected" : "Supabase not configured — library uses this browser only (see .env.example)"}
             className={`hidden rounded-full px-2 py-1 text-xs lg:inline ${isSupabaseConfigured ? "bg-emerald-900 text-emerald-200" : "bg-[#111321] text-[#94a3b8]"}`}
           >
             {isSupabaseConfigured ? "● Supabase" : "○ Supabase off"}

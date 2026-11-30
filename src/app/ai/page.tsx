@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import AnimeCard from "@/components/AnimeCard";
 import { getAnimeById, getTopAnime, type Anime } from "@/lib/api-client";
-import { getWatchlist } from "@/lib/watchlist";
+import { useLibrary } from "@/lib/library";
 import { recommendSimilar } from "@/lib/recommendations";
 
 // Phase 1 AI Discovery: genre-similarity recommendations (the existing AI
@@ -13,12 +13,13 @@ export default function AiPage() {
   const [recommended, setRecommended] = useState<Anime[]>([]);
   const [loading, setLoading] = useState(true);
   const [personal, setPersonal] = useState(false);
+  const { items: library } = useLibrary();
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const t = await getTopAnime(24);
-      const wl = getWatchlist();
+      const wl = library;
       const seed = wl.length
         ? (await getAnimeById(String(wl[0].mal_id))).data ?? t.data[0]
         : t.data[0];
@@ -28,7 +29,7 @@ export default function AiPage() {
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [library]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16">

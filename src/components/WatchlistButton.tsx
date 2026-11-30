@@ -1,28 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import type { Anime } from "@/lib/jikan";
-import { isInWatchlist, toggleWatchlist } from "@/lib/watchlist";
+import { addToLibrary, removeFromLibrary, useLibraryItem } from "@/lib/library";
 
 export default function WatchlistButton({ anime, compact = false }: { anime: Anime; compact?: boolean }) {
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    setSaved(isInWatchlist(anime.mal_id));
-    const onChange = () => setSaved(isInWatchlist(anime.mal_id));
-    window.addEventListener("watchlist-changed", onChange);
-    return () => window.removeEventListener("watchlist-changed", onChange);
-  }, [anime.mal_id]);
+  const item = useLibraryItem(anime.mal_id);
+  const saved = Boolean(item);
 
   return (
     <button
       type="button"
-      onClick={() => setSaved(toggleWatchlist(anime))}
+      onClick={() =>
+        saved ? void removeFromLibrary(anime.mal_id) : void addToLibrary(anime, "Plan to Watch")
+      }
       className={`w-full rounded-lg font-semibold transition ${
         compact ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm"
       } ${saved ? "bg-[#191d30] text-white hover:bg-zinc-600" : "bg-[#8b5cf6] text-white hover:bg-[#7c3aed]"}`}
     >
-      {saved ? "✓ In Watchlist" : "+ Add to Watchlist"}
+      {saved ? `✓ In Library · ${item?.status ?? ""}` : "+ Add to Library"}
     </button>
   );
 }
