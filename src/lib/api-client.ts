@@ -16,6 +16,13 @@
 // forget POSTs the real items to /api/anime/cache-seed, so the Supabase
 // list cache fills from real users' browsers and later loads — even
 // during outages — serve real cached anime instead of samples.
+// BROWSER FALLBACK IS ANILIST-FIRST: the direct getters are called
+// with { anilistFirst: true }. AniList is the one proven reachable
+// from real user browsers in India, while Jikan from a browser is
+// slow — trying Jikan first would burn its 8s timeout before AniList
+// is even tried, on top of the ~16s the server route already spent,
+// so first load could take ~30s. AniList-first keeps a successful
+// fallback to roughly one AniList round-trip (~1-3s).
 // Same function names / return shapes as before, so pages do not change.
 // Types still come from src/lib/jikan.ts. The session cache
 // (src/lib/anime-cache.ts) is kept client-side: lists still remember the
@@ -76,10 +83,11 @@ function seedListCache(
 
 /**
  * Browser fallback for a list result. When the server only had samples
- * (fromMock), retry the same fetch directly from the browser (Jikan ->
- * AniList -> mock, via src/lib/jikan.ts). A real browser result replaces
- * the samples and is seeded into the Supabase cache under `seedKey`;
- * anything else keeps the server's result, so the page never breaks.
+ * (fromMock), retry the same fetch directly from the browser (AniList ->
+ * Jikan -> mock, via src/lib/jikan.ts with { anilistFirst: true }).
+ * A real browser result replaces the samples and is seeded into the
+ * Supabase cache under `seedKey`; anything else keeps the server's
+ * result, so the page never breaks.
  */
 async function withBrowserFallback<T extends ListResult>(
   server: T,
@@ -104,13 +112,13 @@ async function withBrowserFallback<T extends ListResult>(
 export async function getTopAnime(limit = 24): Promise<ListResult> {
   const r = await fetchApi<ListResult>(`/api/anime/top?limit=${limit}`);
   rememberAnimeList(r.data);
-  return withBrowserFallback(r, () => directTopAnime(limit), `top?limit=${limit}`);
+  return withBrowserFallback(r, () => directTopAnime(limit, { anilistFirst: true }), `top?limit=${limit}`);
 }
 
 export async function getSeasonNow(limit = 12): Promise<ListResult> {
   const r = await fetchApi<ListResult>(`/api/anime/season?limit=${limit}`);
   rememberAnimeList(r.data);
-  return withBrowserFallback(r, () => directSeasonNow(limit), `season?limit=${limit}`);
+  return withBrowserFallback(r, () => directSeasonNow(limit, { anilistFirst: true }), `season?limit=${limit}`);
 }
 
 export async function getTopFiltered(params: {
@@ -127,13 +135,13 @@ export async function getTopFiltered(params: {
   // Seed key must match the server route's cache key exactly:
   // `filtered?filter=${filter}&type=${type}&limit=${limit}`.
   const seedKey = `filtered?filter=${params.filter ?? ""}&type=${params.type ?? ""}&limit=${limit}`;
-  return withBrowserFallback(r, () => directTopFiltered({ ...params, limit }), seedKey);
+  return withBrowserFallback(r, () => directTopFiltered({ ...params, limit }, { anilistFirst: true }), seedKey);
 }
 
 export async function getUpcoming(limit = 12): Promise<ListResult> {
   const r = await fetchApi<ListResult>(`/api/anime/upcoming?limit=${limit}`);
   rememberAnimeList(r.data);
-  return withBrowserFallback(r, () => directUpcoming(limit), `upcoming?limit=${limit}`);
+  return withBrowserFallback(r, () => directUpcoming(limit, { anilistFirst: true }), `upcoming?limit=${limit}`);
 }
 
 export async function searchAnime(query: string, genreId?: number): Promise<ListResult> {
@@ -143,7 +151,7 @@ export async function searchAnime(query: string, genreId?: number): Promise<List
   rememberAnimeList(r.data);
   return withBrowserFallback(
     { data: r.data, fromMock: r.fromMock },
-    () => directSearchAnime(query, genreId),
+    () => directSearchAnime(query, genreId, { anilistFirst: true }),
     `search?${q.toString()}`,
   );
 }
@@ -158,7 +166,7 @@ export async function searchAnimeSuggestions(query: string): Promise<Anime[]> {
   // Server had nothing (its response strips fromMock, and an empty list
   // is the only certain tell): try the browser directly.
   try {
-    const live = await directSuggestions(query);
+    const live = await directSuggestions(query, { anilistFirst: true });
     if (!live.fromMock && live.data.length) {
       rememberAnimeList(live.data);
       return live.data;
@@ -190,7 +198,7 @@ export async function searchAnimePaged(
   // same query string it received.
   return withBrowserFallback(
     r,
-    () => directSearchPaged(filters, page, limit),
+    () => directSearchPaged(filters, page, limit, { anilistFirst: true }),
     `search?${q.toString()}`,
     (live) => ({ hasNextPage: live.hasNextPage, total: live.total }),
   );
@@ -208,10 +216,10 @@ export async function getAnimeById(
       return r;
     }
     // Server had nothing real (samples, or null): try the browser
-    // directly — Jikan -> AniList by id -> card just tapped — before
+    // directly — AniList -> Jikan by id -> card just tapped — before
     // falling back to the session cache.
     try {
-      const live = await directAnimeById(id);
+      const live = await directAnimeById(id, { anilistFirst: true });
       if (live.data) {
         rememberAnime(live.data);
         return live;
@@ -233,7 +241,7 @@ export async function getAnimeById(
     // card just tapped, else null (detail page shows "not found" with a
     // retry button) — never throw, so the page never sticks on "Loading…".
     try {
-      const live = await directAnimeById(id);
+      const live = await directAnimeById(id, { anilistFirst: true });
       if (live.data) {
         rememberAnime(live.data);
         return live;
@@ -253,7 +261,7 @@ export async function getGenres(): Promise<AnimeGenre[]> {
   // mock-derived genre list has only the 5 genres of the 6 built-in
   // anime. Try the browser directly and keep the longer real list.
   try {
-    const live = await directGenres();
+    const live = await directGenres({ anilistFirst: true });
     if (!live.fromMock && live.data.length > r.data.length) return live.data;
   } catch {
     // Keep the server's list.
@@ -285,7 +293,8 @@ export async function getAiringSchedule(days = 7): Promise<ScheduleResult> {
 }
 
 // Phase 2, Step 2 — detail page extras. Server first; when it reports
-// unavailable, the browser retries directly (Jikan -> AniList).
+// unavailable, the browser retries directly (AniList -> Jikan for
+// characters; episodes are Jikan-only, so no AniList variant exists).
 export async function getAnimeCharacters(
   id: string,
 ): Promise<{ data: AnimeCharacter[]; available: boolean }> {
@@ -295,7 +304,7 @@ export async function getAnimeCharacters(
     );
     if (r.available) return r;
     try {
-      const live = await directCharacters(id);
+      const live = await directCharacters(id, { anilistFirst: true });
       if (live.available) return live;
     } catch {
       // Keep the server's result.
@@ -303,7 +312,7 @@ export async function getAnimeCharacters(
     return r;
   } catch {
     try {
-      return await directCharacters(id);
+      return await directCharacters(id, { anilistFirst: true });
     } catch {
       return { data: [], available: false };
     }

@@ -8,13 +8,20 @@ import { getAnimeById, getSeasonNow, getTopAnime, getTopFiltered, getUpcoming, t
 import { useLibrary } from "@/lib/library";
 import { recommendSimilar } from "@/lib/recommendations";
 
-function Row({ id, title, subtitle, items, href }: { id?: string; title: string; subtitle?: string; items: Anime[]; href?: string }) {
+function Row({ id, title, subtitle, items, href, isSample }: { id?: string; title: string; subtitle?: string; items: Anime[]; href?: string; isSample?: boolean }) {
   if (!items.length) return null;
   return (
     <section id={id} className="mt-10">
       <div className="mb-4 flex items-end justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-white">{title}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-bold text-white">{title}</h2>
+            {isSample && (
+              <span className="rounded-full border border-amber-900 bg-amber-950 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                Sample data
+              </span>
+            )}
+          </div>
           {subtitle && <p className="mt-1 text-xs text-[#94a3b8]">{subtitle}</p>}
         </div>
         {href && <Link href={href} className="text-sm text-[#22d3ee] hover:text-white">Browse all →</Link>}
@@ -37,7 +44,12 @@ export default function Home() {
   const [recommended, setRecommended] = useState<Anime[]>([]);
   const { items: watchlist } = useLibrary();
   const [loading, setLoading] = useState(true);
-  const [fromMock, setFromMock] = useState(false);
+  // Per-list sample flags: a list is "sample" when neither the server
+  // nor the browser fallback could load real anime for it. The big
+  // amber warning shows ONLY when every list is sample — one mock row
+  // must not brand the whole page as sample data.
+  const [mockFlags, setMockFlags] = useState({ top: false, season: false, airing: false, movies: false, upcoming: false });
+  const allMock = mockFlags.top && mockFlags.season && mockFlags.airing && mockFlags.movies && mockFlags.upcoming;
   const [heroIndex, setHeroIndex] = useState(0);
 
   useEffect(() => {
@@ -56,7 +68,7 @@ export default function Home() {
       setAiring(a.data);
       setMovies(m.data);
       setUpcoming(u.data);
-      setFromMock(t.fromMock || s.fromMock || a.fromMock || m.fromMock || u.fromMock);
+      setMockFlags({ top: t.fromMock, season: s.fromMock, airing: a.fromMock, movies: m.fromMock, upcoming: u.fromMock });
       setLoading(false);
     })();
     return () => {
@@ -158,10 +170,11 @@ export default function Home() {
         </section>
       )}
 
-      {fromMock && (
+      {allMock && (
         <p className="mt-4 rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
-          Both Jikan and AniList were unreachable from our server right now — showing
-          built-in sample data. The page still works; retry later for live data.
+          Live anime data could not be loaded from Jikan or AniList — neither
+          from our server nor from your browser — so this page is showing
+          built-in sample data. Everything still works; retry later for live data.
         </p>
       )}
 
@@ -169,7 +182,7 @@ export default function Home() {
         <p className="mt-10 text-center text-[#94a3b8]">Loading anime…</p>
       ) : (
         <>
-          <Row id="trending" title="Trending" subtitle="Most popular anime right now" items={top.slice(0, 12)} href="/browse" />
+          <Row id="trending" title="Trending" subtitle="Most popular anime right now" items={top.slice(0, 12)} href="/browse" isSample={mockFlags.top} />
 
           {/* Continue Watching — from your library (Supabase when signed in, browser when signed out) */}
           <section className="mt-10">
@@ -204,12 +217,12 @@ export default function Home() {
             )}
           </section>
 
-          <Row id="latest" title="Latest Episodes" subtitle="Currently airing — new episodes as they are listed" items={airing} href="/schedule" />
-          <Row id="season" title="Popular This Season" subtitle="What everyone is watching this season" items={season} href="/browse" />
-          <Row id="top-rated" title="Top Rated" subtitle="Highest-scored anime of all time" items={[...top].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 12)} href="/browse" />
-          <Row id="recommended" title="Recommended For You" subtitle={watchlist.length ? "Based on your library — weighted similarity" : "Based on top-rated anime — add to your library for personal picks"} items={recommended} href="/ai" />
-          <Row id="movies" title="Movies / Specials" subtitle="Anime movies and specials" items={movies} href="/movies" />
-          <Row id="upcoming" title="Upcoming" subtitle="Coming soon — next season and beyond" items={upcoming} href="/schedule" />
+          <Row id="latest" title="Latest Episodes" subtitle="Currently airing — new episodes as they are listed" items={airing} href="/schedule" isSample={mockFlags.airing} />
+          <Row id="season" title="Popular This Season" subtitle="What everyone is watching this season" items={season} href="/browse" isSample={mockFlags.season} />
+          <Row id="top-rated" title="Top Rated" subtitle="Highest-scored anime of all time" items={[...top].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 12)} href="/browse" isSample={mockFlags.top} />
+          <Row id="recommended" title="Recommended For You" subtitle={watchlist.length ? "Based on your library — weighted similarity" : "Based on top-rated anime — add to your library for personal picks"} items={recommended} href="/ai" isSample={mockFlags.top} />
+          <Row id="movies" title="Movies / Specials" subtitle="Anime movies and specials" items={movies} href="/movies" isSample={mockFlags.movies} />
+          <Row id="upcoming" title="Upcoming" subtitle="Coming soon — next season and beyond" items={upcoming} href="/schedule" isSample={mockFlags.upcoming} />
         </>
       )}
     </div>

@@ -8,11 +8,16 @@
 // a fallback, and seeds the real results into the Supabase cache.
 // Every fetch below has a mock-data fallback so the page never breaks if
 // the API is down or rate-limited (429).
-// Fallback order: Jikan first, then AniList GraphQL (no key), then the
-// session cache of anime already seen in a list (client-side, in
-// getAnimeById via api-client.ts), then the built-in mock anime.
-// fromMock is true ONLY when the mock is used — AniList success means
-// live data, so no sample-data warning is shown.
+// Fallback order (server routes): Jikan first, then AniList GraphQL
+// (no key), then the session cache of anime already seen in a list
+// (client-side, in getAnimeById via api-client.ts), then the built-in
+// mock anime. fromMock is true ONLY when the mock is used — AniList
+// success means live data, so no sample-data warning is shown.
+// BROWSER FALLBACK order (api-client.ts only, via { anilistFirst: true }):
+// AniList first, then Jikan. AniList is the one proven reachable from
+// real user browsers in India, while Jikan from a browser is slow —
+// trying Jikan first would burn its 8s timeout before AniList is even
+// tried, on top of the ~16s the server route already spent.
 
 import {
   anilistAiringSchedule,
@@ -156,114 +161,165 @@ async function fetchJson<T>(url: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function getTopAnime(limit = 24): Promise<{ data: Anime[]; fromMock: boolean }> {
-  try {
-    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?limit=${limit}`);
-    const data = json.data ?? [];
-    rememberAnimeList(data);
-    return { data, fromMock: false };
-  } catch {
-    try {
-      return { data: await anilistPage(limit, { sort: ["SCORE_DESC"] }), fromMock: false };
-    } catch {
-      return { data: MOCK_ANIME, fromMock: true };
-    }
-  }
+/** Source order for the direct getters. Server routes call the getters
+ * with no options (Jikan first). The browser fallback in api-client.ts
+ * passes { anilistFirst: true } — see the header comment. */
+export interface SourceOptions {
+  anilistFirst?: boolean;
 }
 
-export async function getSeasonNow(limit = 12): Promise<{ data: Anime[]; fromMock: boolean }> {
-  try {
-    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/now?limit=${limit}`);
-    const data = json.data ?? [];
-    rememberAnimeList(data);
-    return { data, fromMock: false };
-  } catch {
+/**
+ * Try the two live sources in order; fall back to the mock only when
+ * both fail. Each attempt is a thunk, so the second source is only
+ * called if the first throws — with anilistFirst, a fast AniList
+ * answer means Jikan (and its 8s timeout) is never touched.
+ */
+async function withSources<T>(
+  jikan: () => Promise<T>,
+  anilist: () => Promise<T>,
+  mock: () => T,
+  anilistFirst = false,
+): Promise<T> {
+  const attempts = anilistFirst ? [anilist, jikan] : [jikan, anilist];
+  for (const fn of attempts) {
     try {
+      return await fn();
+    } catch {
+      // Try the next source.
+    }
+  }
+  return mock();
+}
+
+export async function getTopAnime(
+  limit = 24,
+  opts?: SourceOptions,
+): Promise<{ data: Anime[]; fromMock: boolean }> {
+  return withSources<{ data: Anime[]; fromMock: boolean }>(
+    async () => {
+      const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?limit=${limit}`);
+      const data = json.data ?? [];
+      rememberAnimeList(data);
+      return { data, fromMock: false };
+    },
+    async () => ({ data: await anilistPage(limit, { sort: ["SCORE_DESC"] }), fromMock: false }),
+    () => ({ data: MOCK_ANIME, fromMock: true }),
+    opts?.anilistFirst,
+  );
+}
+
+export async function getSeasonNow(
+  limit = 12,
+  opts?: SourceOptions,
+): Promise<{ data: Anime[]; fromMock: boolean }> {
+  return withSources<{ data: Anime[]; fromMock: boolean }>(
+    async () => {
+      const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/now?limit=${limit}`);
+      const data = json.data ?? [];
+      rememberAnimeList(data);
+      return { data, fromMock: false };
+    },
+    async () => {
       const { season, seasonYear } = currentSeason();
       return { data: await anilistPage(limit, { sort: ["POPULARITY_DESC"], season, seasonYear }), fromMock: false };
-    } catch {
-      return { data: MOCK_ANIME, fromMock: true };
-    }
-  }
+    },
+    () => ({ data: MOCK_ANIME, fromMock: true }),
+    opts?.anilistFirst,
+  );
 }
 
-export async function getTopFiltered(params: {
-  filter?: string;
-  type?: string;
-  limit?: number;
-}): Promise<{ data: Anime[]; fromMock: boolean }> {
+export async function getTopFiltered(
+  params: {
+    filter?: string;
+    type?: string;
+    limit?: number;
+  },
+  opts?: SourceOptions,
+): Promise<{ data: Anime[]; fromMock: boolean }> {
   // Shared helper for Phase 1 homepage rows: top/filtered lists from Jikan,
   // same 8s timeout + AniList fallback + mock fallback as the other getters.
-  try {
-    const q = new URLSearchParams({ limit: String(params.limit ?? 12) });
-    if (params.filter) q.set("filter", params.filter);
-    if (params.type) q.set("type", params.type);
-    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?${q}`);
-    const data = json.data ?? [];
-    rememberAnimeList(data);
-    return { data, fromMock: false };
-  } catch {
-    try {
+  return withSources<{ data: Anime[]; fromMock: boolean }>(
+    async () => {
+      const q = new URLSearchParams({ limit: String(params.limit ?? 12) });
+      if (params.filter) q.set("filter", params.filter);
+      if (params.type) q.set("type", params.type);
+      const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?${q}`);
+      const data = json.data ?? [];
+      rememberAnimeList(data);
+      return { data, fromMock: false };
+    },
+    async () => {
       // Map Jikan's filter/type to AniList: airing -> RELEASING,
       // upcoming -> NOT_YET_RELEASED, movie -> format MOVIE.
-      const opts: Parameters<typeof anilistPage>[1] = { sort: ["POPULARITY_DESC"] };
-      if (params.filter === "airing") opts.status = "RELEASING";
-      if (params.filter === "upcoming") opts.status = "NOT_YET_RELEASED";
-      if (params.filter === "bypopularity" || params.filter === "favorite") opts.sort = ["POPULARITY_DESC"];
-      if (params.type === "movie") opts.format = "MOVIE";
-      return { data: await anilistPage(params.limit ?? 12, opts), fromMock: false };
-    } catch {
+      const anilistOpts: Parameters<typeof anilistPage>[1] = { sort: ["POPULARITY_DESC"] };
+      if (params.filter === "airing") anilistOpts.status = "RELEASING";
+      if (params.filter === "upcoming") anilistOpts.status = "NOT_YET_RELEASED";
+      if (params.filter === "bypopularity" || params.filter === "favorite") anilistOpts.sort = ["POPULARITY_DESC"];
+      if (params.type === "movie") anilistOpts.format = "MOVIE";
+      return { data: await anilistPage(params.limit ?? 12, anilistOpts), fromMock: false };
+    },
+    () => {
       const pool = params.type === "movie"
         ? MOCK_ANIME.filter((a) => a.type === "Movie")
         : MOCK_ANIME;
       return { data: pool.length ? pool : MOCK_ANIME, fromMock: true };
-    }
-  }
+    },
+    opts?.anilistFirst,
+  );
 }
 
-export async function getUpcoming(limit = 12): Promise<{ data: Anime[]; fromMock: boolean }> {
-  try {
-    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/upcoming?limit=${limit}`);
-    const data = json.data ?? [];
-    rememberAnimeList(data);
-    return { data, fromMock: false };
-  } catch {
-    try {
-      return { data: await anilistPage(limit, { sort: ["POPULARITY_DESC"], status: "NOT_YET_RELEASED" }), fromMock: false };
-    } catch {
-      return { data: MOCK_ANIME, fromMock: true };
-    }
-  }
+export async function getUpcoming(
+  limit = 12,
+  opts?: SourceOptions,
+): Promise<{ data: Anime[]; fromMock: boolean }> {
+  return withSources<{ data: Anime[]; fromMock: boolean }>(
+    async () => {
+      const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/upcoming?limit=${limit}`);
+      const data = json.data ?? [];
+      rememberAnimeList(data);
+      return { data, fromMock: false };
+    },
+    async () => ({ data: await anilistPage(limit, { sort: ["POPULARITY_DESC"], status: "NOT_YET_RELEASED" }), fromMock: false }),
+    () => ({ data: MOCK_ANIME, fromMock: true }),
+    opts?.anilistFirst,
+  );
 }
 
-export async function searchAnime(query: string, genreId?: number): Promise<{ data: Anime[]; fromMock: boolean }> {
+export async function searchAnime(
+  query: string,
+  genreId?: number,
+  opts?: SourceOptions,
+): Promise<{ data: Anime[]; fromMock: boolean }> {
   const r = await searchAnimePaged(
     { q: query, genreIds: genreId ? [genreId] : undefined },
     1,
     24,
+    opts,
   );
   return { data: r.data, fromMock: r.fromMock };
 }
 
 /** Autocomplete suggestions for Explore search: top few matches by title.
- * Jikan first, AniList fallback, mock last — same order as the main search.
+ * Jikan first, AniList fallback, mock last — same order as the main search
+ * (AniList first when opts.anilistFirst, i.e. the browser fallback).
  * fromMock is true only when the mock list was used, so the Supabase cache
  * (src/lib/supabase-cache.ts) only stores real results. */
 export async function searchAnimeSuggestions(
   query: string,
+  opts?: SourceOptions,
 ): Promise<{ data: Anime[]; fromMock: boolean }> {
   const q = query.trim();
   if (q.length < 2) return { data: [], fromMock: false };
-  try {
-    const params = new URLSearchParams({ limit: "6", order_by: "score", sort: "desc", q });
-    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/anime?${params}`);
-    const data = json.data ?? [];
-    rememberAnimeList(data);
-    return { data, fromMock: false };
-  } catch {
-    try {
-      return { data: await anilistSearch(q, undefined, 6), fromMock: false };
-    } catch {
+  return withSources<{ data: Anime[]; fromMock: boolean }>(
+    async () => {
+      const params = new URLSearchParams({ limit: "6", order_by: "score", sort: "desc", q });
+      const json = await fetchJson<{ data: Anime[] }>(`${BASE}/anime?${params}`);
+      const data = json.data ?? [];
+      rememberAnimeList(data);
+      return { data, fromMock: false };
+    },
+    async () => ({ data: await anilistSearch(q, undefined, 6), fromMock: false }),
+    () => {
       const lower = q.toLowerCase();
       return {
         data: MOCK_ANIME.filter(
@@ -273,8 +329,9 @@ export async function searchAnimeSuggestions(
         ).slice(0, 6),
         fromMock: true,
       };
-    }
-  }
+    },
+    opts?.anilistFirst,
+  );
 }
 
 // --- Explore (Phase 2, Step 1): paginated, fully filtered search ---
@@ -374,6 +431,7 @@ export async function searchAnimePaged(
   filters: ExploreFilters,
   page = 1,
   limit = 24,
+  opts?: SourceOptions,
 ): Promise<ExploreResult> {
   const q = (filters.q ?? "").trim();
   const studio = (filters.studio ?? "").trim();
@@ -392,8 +450,10 @@ export async function searchAnimePaged(
     return { data: [], fromMock: true, hasNextPage: false, total: 0 };
   }
 
-  // Jikan first.
-  try {
+  // The two live sources as thunks, so the browser fallback
+  // ({ anilistFirst: true }) can try AniList first without waiting out
+  // Jikan's 8s timeout; the server keeps Jikan first (default).
+  const tryJikan = async (): Promise<ExploreResult> => {
     const params = new URLSearchParams({ limit: String(limit), page: String(page) });
     if (q) params.set("q", q);
     if (filters.genreIds?.length) params.set("genres", filters.genreIds.join(","));
@@ -425,11 +485,9 @@ export async function searchAnimePaged(
       hasNextPage: json.pagination?.has_next_page ?? data.length >= limit,
       total: null,
     };
-  } catch {
-    // AniList fallback.
-  }
+  };
 
-  try {
+  const tryAniList = async (): Promise<ExploreResult> => {
     const genreNames = (filters.genreIds ?? [])
       .map((id) => anilistGenreName(id))
       .filter((n): n is string => Boolean(n));
@@ -457,8 +515,19 @@ export async function searchAnimePaged(
       startDateLesser: startLesser,
     });
     return { data: r.data, fromMock: false, hasNextPage: r.hasNextPage, total: r.total };
-  } catch {
-    // Mock fallback: filter the 6 built-in anime client-side and paginate.
+  };
+
+  const attempts = opts?.anilistFirst ? [tryAniList, tryJikan] : [tryJikan, tryAniList];
+  for (const fn of attempts) {
+    try {
+      return await fn();
+    } catch {
+      // Try the next source.
+    }
+  }
+
+  // Mock fallback: filter the 6 built-in anime client-side and paginate.
+  {
     const lower = q.toLowerCase();
     let pool = MOCK_ANIME.filter((a) => {
       if (q && !a.title.toLowerCase().includes(lower) && !(a.title_english ?? "").toLowerCase().includes(lower)) return false;
@@ -483,52 +552,68 @@ export async function searchAnimePaged(
   }
 }
 
-export async function getAnimeById(id: string): Promise<{ data: Anime | null; fromMock: boolean }> {
+export async function getAnimeById(
+  id: string,
+  opts?: SourceOptions,
+): Promise<{ data: Anime | null; fromMock: boolean }> {
   // Order: Jikan -> AniList by id -> session cache of a card the user
-  // already saw -> AniList by that cached title -> mock.
-  // The cache step is what fixes the reported bug: an AniList-only card
-  // (synthetic id, e.g. an unreleased anime with no MAL entry) whose
-  // by-id lookup fails must not fall through to the mock list, which has
-  // no synthetic id and would return null = "Anime not found".
-  try {
-    const json = await fetchJson<{ data: Anime }>(`${BASE}/anime/${id}`);
-    const data = json.data ?? null;
-    if (data) {
-      // Jikan returns trailer.youtube_id (official YouTube trailer).
-      // Keep it on the Anime object so the detail page can embed it.
-      data.trailer = data.trailer?.youtube_id
-        ? { youtube_id: data.trailer.youtube_id, url: data.trailer.url ?? `https://www.youtube.com/watch?v=${data.trailer.youtube_id}` }
-        : null;
+  // already saw -> AniList by that cached title -> mock. The browser
+  // fallback ({ anilistFirst: true }) swaps the first two: AniList is
+  // the one proven reachable from real user browsers. The cache step
+  // is what fixes the reported bug: an AniList-only card (synthetic
+  // id, e.g. an unreleased anime with no MAL entry) whose by-id lookup
+  // fails must not fall through to the mock list, which has no
+  // synthetic id and would return null = "Anime not found".
+  // Each live source returns null when it has no answer, so the next
+  // source is tried; a real answer short-circuits.
+  const tryJikan = async (): Promise<Anime | null> => {
+    try {
+      const json = await fetchJson<{ data: Anime }>(`${BASE}/anime/${id}`);
+      const data = json.data ?? null;
+      if (data) {
+        // Jikan returns trailer.youtube_id (official YouTube trailer).
+        // Keep it on the Anime object so the detail page can embed it.
+        data.trailer = data.trailer?.youtube_id
+          ? { youtube_id: data.trailer.youtube_id, url: data.trailer.url ?? `https://www.youtube.com/watch?v=${data.trailer.youtube_id}` }
+          : null;
+      }
+      rememberAnime(data);
+      return data;
+    } catch {
+      return null;
     }
-    rememberAnime(data);
-    return { data, fromMock: false };
-  } catch {
+  };
+  const tryAnilist = async (): Promise<Anime | null> => {
     try {
       // AniList ids differ from MAL ids: anilistByMalId queries by idMal,
       // and reverses synthetic ids (1_000_000 + AniList id) back to AniList.
-      const found = await anilistByMalId(id);
-      if (found) return { data: found, fromMock: false };
+      return (await anilistByMalId(id)) ?? null;
     } catch {
-      // Fall through to the cache / title search below.
+      return null;
     }
-    const cached = loadCachedAnime(id);
-    if (cached) {
-      // The card the user just tapped: try to refresh it by title, but
-      // the cached card itself is the safe fallback — never "not found".
-      const title = cached.title ?? cached.title_english ?? null;
-      if (title) {
-        try {
-          const byTitle = await anilistByTitle(title);
-          if (byTitle) return { data: byTitle, fromMock: false };
-        } catch {
-          // Fall through to the cached card below.
-        }
-      }
-      return { data: cached, fromMock: false };
-    }
-    const found = MOCK_ANIME.find((a) => String(a.mal_id) === id) ?? null;
-    return { data: found, fromMock: true };
+  };
+  const attempts = opts?.anilistFirst ? [tryAnilist, tryJikan] : [tryJikan, tryAnilist];
+  for (const fn of attempts) {
+    const found = await fn();
+    if (found) return { data: found, fromMock: false };
   }
+  const cached = loadCachedAnime(id);
+  if (cached) {
+    // The card the user just tapped: try to refresh it by title, but
+    // the cached card itself is the safe fallback — never "not found".
+    const title = cached.title ?? cached.title_english ?? null;
+    if (title) {
+      try {
+        const byTitle = await anilistByTitle(title);
+        if (byTitle) return { data: byTitle, fromMock: false };
+      } catch {
+        // Fall through to the cached card below.
+      }
+    }
+    return { data: cached, fromMock: false };
+  }
+  const found = MOCK_ANIME.find((a) => String(a.mal_id) === id) ?? null;
+  return { data: found, fromMock: true };
 }
 
 
@@ -538,54 +623,57 @@ export async function getAnimeById(id: string): Promise<{ data: Anime | null; fr
 
 export async function getAnimeCharacters(
   id: string,
+  opts?: SourceOptions,
 ): Promise<{ data: AnimeCharacter[]; available: boolean }> {
   // Jikan first: /anime/{id}/characters, with voice actors + language.
-  try {
-    const json = await fetchJson<{
-      data: {
-        character: { name: string; images?: { jpg?: { image_url?: string } } };
-        role?: string | null;
-        voice_actors?: { person?: { name?: string; images?: { jpg?: { image_url?: string } } }; language?: string | null }[];
-      }[];
-    }>(`${BASE}/anime/${id}/characters`);
-    const data: AnimeCharacter[] = (json.data ?? [])
-      .filter((c) => c?.character?.name)
-      .map((c) => {
-        const seen = new Set<string>();
-        const voice_actors: AnimeVoiceActor[] = [];
-        for (const va of c.voice_actors ?? []) {
-          const name = va?.person?.name;
-          if (!name) continue;
-          const key = `${name}|${va.language ?? ""}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          voice_actors.push({
-            name,
-            language: va.language ?? null,
-            image_url: va.person?.images?.jpg?.image_url ?? null,
-          });
-        }
-        // Japanese first, then English, then the rest.
-        const langRank = (l?: string | null) =>
-          l === "Japanese" ? 0 : l === "English" ? 1 : 2;
-        voice_actors.sort((a, b) => langRank(a.language) - langRank(b.language));
-        return {
-          name: c.character.name,
-          image_url: c.character.images?.jpg?.image_url ?? null,
-          role: c.role ?? "Supporting",
-          voice_actors: voice_actors.slice(0, 3),
-        };
-      });
-    return { data, available: true };
-  } catch {
-    // AniList fallback: characters + voice actors (no language there).
-    try {
+  // The browser fallback ({ anilistFirst: true }) tries AniList first.
+  return withSources<{ data: AnimeCharacter[]; available: boolean }>(
+    async () => {
+      const json = await fetchJson<{
+        data: {
+          character: { name: string; images?: { jpg?: { image_url?: string } } };
+          role?: string | null;
+          voice_actors?: { person?: { name?: string; images?: { jpg?: { image_url?: string } } }; language?: string | null }[];
+        }[];
+      }>(`${BASE}/anime/${id}/characters`);
+      const data: AnimeCharacter[] = (json.data ?? [])
+        .filter((c) => c?.character?.name)
+        .map((c) => {
+          const seen = new Set<string>();
+          const voice_actors: AnimeVoiceActor[] = [];
+          for (const va of c.voice_actors ?? []) {
+            const name = va?.person?.name;
+            if (!name) continue;
+            const key = `${name}|${va.language ?? ""}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            voice_actors.push({
+              name,
+              language: va.language ?? null,
+              image_url: va.person?.images?.jpg?.image_url ?? null,
+            });
+          }
+          // Japanese first, then English, then the rest.
+          const langRank = (l?: string | null) =>
+            l === "Japanese" ? 0 : l === "English" ? 1 : 2;
+          voice_actors.sort((a, b) => langRank(a.language) - langRank(b.language));
+          return {
+            name: c.character.name,
+            image_url: c.character.images?.jpg?.image_url ?? null,
+            role: c.role ?? "Supporting",
+            voice_actors: voice_actors.slice(0, 3),
+          };
+        });
+      return { data, available: true };
+    },
+    async () => {
+      // AniList fallback: characters + voice actors (no language there).
       const data = await anilistCharacters(id);
       return { data, available: data.length > 0 };
-    } catch {
-      return { data: [], available: false };
-    }
-  }
+    },
+    () => ({ data: [], available: false }),
+    opts?.anilistFirst,
+  );
 }
 
 export async function getAnimeEpisodes(
@@ -729,14 +817,16 @@ export async function getAiringSchedule(days = 7): Promise<ScheduleResult> {
   }
 }
 
-export async function getGenres(): Promise<{ data: AnimeGenre[]; fromMock: boolean }> {
-  try {
-    const json = await fetchJson<{ data: AnimeGenre[] }>(`${BASE}/genres/anime?filter=genres`);
-    return { data: json.data ?? [], fromMock: false };
-  } catch {
-    try {
-      return { data: await anilistGenres(), fromMock: false };
-    } catch {
+export async function getGenres(
+  opts?: SourceOptions,
+): Promise<{ data: AnimeGenre[]; fromMock: boolean }> {
+  return withSources<{ data: AnimeGenre[]; fromMock: boolean }>(
+    async () => {
+      const json = await fetchJson<{ data: AnimeGenre[] }>(`${BASE}/genres/anime?filter=genres`);
+      return { data: json.data ?? [], fromMock: false };
+    },
+    async () => ({ data: await anilistGenres(), fromMock: false }),
+    () => {
       // Mock-derived genres: only the genres of the 6 built-in anime.
       // fromMock is true so the Supabase cache never stores this short
       // list as if it were the real genre list.
@@ -746,6 +836,7 @@ export async function getGenres(): Promise<{ data: AnimeGenre[]; fromMock: boole
         data: [...seen.entries()].map(([mal_id, name]) => ({ mal_id, name })),
         fromMock: true,
       };
-    }
-  }
+    },
+    opts?.anilistFirst,
+  );
 }
