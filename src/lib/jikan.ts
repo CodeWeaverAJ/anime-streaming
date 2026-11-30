@@ -1,0 +1,153 @@
+// Jikan API (https://api.jikan.moe/v4) — free, public, no key needed.
+// IMPORTANT: all fetching happens in CLIENT components ("use client").
+// The build/VM egress cannot reliably reach api.jikan.moe from curl/server,
+// but a real browser can. Every fetch below has a mock-data fallback so the
+// page never breaks if the API is down or rate-limited (429).
+
+export interface AnimeGenre {
+  mal_id: number;
+  name: string;
+}
+
+export interface Anime {
+  mal_id: number;
+  title: string;
+  title_english?: string | null;
+  title_japanese?: string | null;
+  images: { jpg: { image_url: string; large_image_url?: string } };
+  score?: number | null;
+  scored_by?: number | null;
+  rank?: number | null;
+  popularity?: number | null;
+  episodes?: number | null;
+  status?: string | null;
+  year?: number | null;
+  season?: string | null;
+  synopsis?: string | null;
+  genres?: AnimeGenre[];
+  themes?: AnimeGenre[];
+  demographics?: AnimeGenre[];
+  rating?: string | null;
+  type?: string | null;
+  duration?: string | null;
+  studios?: { name: string }[];
+}
+
+const BASE = "https://api.jikan.moe/v4";
+
+export const MOCK_ANIME: Anime[] = [
+  {
+    mal_id: 52991,
+    title: "Sousou no Frieren",
+    title_english: "Frieren: Beyond Journey's End",
+    images: { jpg: { image_url: "https://cdn.myanimelist.net/images/anime/1015/138006.jpg" } },
+    score: 9.29, rank: 1, episodes: 28, status: "Finished Airing", year: 2023,
+    synopsis: "After the party of heroes defeated the Demon King, they restored peace to the land and returned to lives of solitude. Generations pass, and the elven mage Frieren comes face to face with humanity's mortality.",
+    genres: [{ mal_id: 1, name: "Action" }, { mal_id: 2, name: "Adventure" }, { mal_id: 10, name: "Fantasy" }, { mal_id: 8, name: "Drama" }],
+  },
+  {
+    mal_id: 40748,
+    title: "Jujutsu Kaisen",
+    images: { jpg: { image_url: "https://cdn.myanimelist.net/images/anime/1171/109222.jpg" } },
+    score: 8.6, rank: 70, episodes: 24, status: "Finished Airing", year: 2020,
+    synopsis: "A boy swallows a cursed talisman — the finger of a demon — and becomes host to a powerful curse. He joins a secret organisation of sorcerers to fight curses.",
+    genres: [{ mal_id: 1, name: "Action" }, { mal_id: 10, name: "Fantasy" }, { mal_id: 37, name: "Supernatural" }],
+  },
+  {
+    mal_id: 38000,
+    title: "Kimetsu no Yaiba",
+    title_english: "Demon Slayer",
+    images: { jpg: { image_url: "https://cdn.myanimelist.net/images/anime/1286/99889.jpg" } },
+    score: 8.7, rank: 50, episodes: 26, status: "Finished Airing", year: 2019,
+    synopsis: "Tanjiro's family is slaughtered by demons and his sister Nezuko is turned into one. He joins the Demon Slayer Corps to find a cure and avenge his family.",
+    genres: [{ mal_id: 1, name: "Action" }, { mal_id: 10, name: "Fantasy" }, { mal_id: 37, name: "Supernatural" }],
+  },
+  {
+    mal_id: 16498,
+    title: "Shingeki no Kyojin",
+    title_english: "Attack on Titan",
+    images: { jpg: { image_url: "https://cdn.myanimelist.net/images/anime/10/47347.jpg" } },
+    score: 8.5, rank: 90, episodes: 25, status: "Finished Airing", year: 2013,
+    synopsis: "Humanity lives behind walls to escape man-eating Titans. After his mother is killed, Eren Yeager vows to wipe out every Titan.",
+    genres: [{ mal_id: 1, name: "Action" }, { mal_id: 8, name: "Drama" }, { mal_id: 10, name: "Fantasy" }],
+  },
+  {
+    mal_id: 21,
+    title: "One Piece",
+    images: { jpg: { image_url: "https://cdn.myanimelist.net/images/anime/6/73245.jpg" } },
+    score: 8.7, rank: 55, episodes: 1100, status: "Currently Airing", year: 1999,
+    synopsis: "Monkey D. Luffy sails the Grand Line with his crew to find the legendary treasure One Piece and become King of the Pirates.",
+    genres: [{ mal_id: 1, name: "Action" }, { mal_id: 2, name: "Adventure" }, { mal_id: 10, name: "Fantasy" }],
+  },
+  {
+    mal_id: 44511,
+    title: "Chainsaw Man",
+    images: { jpg: { image_url: "https://cdn.myanimelist.net/images/anime/1806/126216.jpg" } },
+    score: 8.5, rank: 95, episodes: 12, status: "Finished Airing", year: 2022,
+    synopsis: "Denji, a devil hunter in debt, merges with his pet devil Pochita and becomes Chainsaw Man — and is recruited by the Public Safety Devil Hunters.",
+    genres: [{ mal_id: 1, name: "Action" }, { mal_id: 10, name: "Fantasy" }, { mal_id: 37, name: "Supernatural" }],
+  },
+];
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`Jikan ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export async function getTopAnime(limit = 24): Promise<{ data: Anime[]; fromMock: boolean }> {
+  try {
+    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?limit=${limit}`);
+    return { data: json.data ?? [], fromMock: false };
+  } catch {
+    return { data: MOCK_ANIME, fromMock: true };
+  }
+}
+
+export async function getSeasonNow(limit = 12): Promise<{ data: Anime[]; fromMock: boolean }> {
+  try {
+    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/now?limit=${limit}`);
+    return { data: json.data ?? [], fromMock: false };
+  } catch {
+    return { data: MOCK_ANIME, fromMock: true };
+  }
+}
+
+export async function searchAnime(query: string, genreId?: number): Promise<{ data: Anime[]; fromMock: boolean }> {
+  const q = query.trim();
+  try {
+    const params = new URLSearchParams({ limit: "24", order_by: "score", sort: "desc" });
+    if (q) params.set("q", q);
+    if (genreId) params.set("genres", String(genreId));
+    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/anime?${params}`);
+    return { data: json.data ?? [], fromMock: false };
+  } catch {
+    const filtered = MOCK_ANIME.filter((a) => {
+      const matchesQ = !q || a.title.toLowerCase().includes(q.toLowerCase()) || (a.title_english ?? "").toLowerCase().includes(q.toLowerCase());
+      const matchesG = !genreId || (a.genres ?? []).some((g) => g.mal_id === genreId);
+      return matchesQ && matchesG;
+    });
+    return { data: filtered, fromMock: true };
+  }
+}
+
+export async function getAnimeById(id: string): Promise<{ data: Anime | null; fromMock: boolean }> {
+  try {
+    const json = await fetchJson<{ data: Anime }>(`${BASE}/anime/${id}`);
+    return { data: json.data ?? null, fromMock: false };
+  } catch {
+    const found = MOCK_ANIME.find((a) => String(a.mal_id) === id) ?? null;
+    return { data: found, fromMock: true };
+  }
+}
+
+export async function getGenres(): Promise<AnimeGenre[]> {
+  try {
+    const json = await fetchJson<{ data: AnimeGenre[] }>(`${BASE}/genres/anime?filter=genres`);
+    return json.data ?? [];
+  } catch {
+    const seen = new Map<number, string>();
+    for (const a of MOCK_ANIME) for (const g of a.genres ?? []) seen.set(g.mal_id, g.name);
+    return [...seen.entries()].map(([mal_id, name]) => ({ mal_id, name }));
+  }
+}

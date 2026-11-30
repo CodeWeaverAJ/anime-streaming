@@ -1,0 +1,99 @@
+"use client";
+
+import Link from "next/link";
+import { use, useEffect, useState } from "react";
+import AnimeCard from "@/components/AnimeCard";
+import WatchlistButton from "@/components/WatchlistButton";
+import { getAnimeById, getTopAnime, type Anime } from "@/lib/jikan";
+import { recommendSimilar } from "@/lib/recommendations";
+
+export default function AnimeDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [anime, setAnime] = useState<Anime | null>(null);
+  const [similar, setSimilar] = useState<Anime[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [fromMock, setFromMock] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [detail, top] = await Promise.all([getAnimeById(id), getTopAnime(24)]);
+      if (cancelled) return;
+      if (!detail.data) {
+        setNotFound(true);
+      } else {
+        setAnime(detail.data);
+        setSimilar(recommendSimilar(detail.data, top.data, 6));
+      }
+      setFromMock(detail.fromMock || top.fromMock);
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  if (loading) return <p className="mt-16 text-center text-zinc-400">Loading…</p>;
+  if (notFound || !anime) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center">
+        <h1 className="text-2xl font-bold text-white">Anime not found</h1>
+        <p className="mt-2 text-zinc-400">Jikan may be down, or this ID does not exist.</p>
+        <Link href="/browse" className="mt-6 inline-block rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white">← Back to Browse</Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 pb-16">
+      <div className="mt-8 flex flex-col gap-6 sm:flex-row">
+        <img src={anime.images.jpg.image_url} alt={anime.title} className="h-80 w-56 shrink-0 rounded-xl object-cover" />
+        <div className="min-w-0">
+          <h1 className="text-3xl font-extrabold text-white sm:text-4xl">{anime.title_english ?? anime.title}</h1>
+          {anime.title_japanese && <p className="mt-1 text-sm text-zinc-400">{anime.title_japanese}</p>}
+          <div className="mt-3 flex flex-wrap gap-2 text-xs">
+            {anime.score != null && <span className="rounded bg-amber-900/60 px-2 py-1 font-bold text-amber-300">★ {anime.score.toFixed(2)} ({anime.scored_by?.toLocaleString() ?? "—"} votes)</span>}
+            {anime.rank && <span className="rounded bg-zinc-800 px-2 py-1 text-zinc-300">Rank #{anime.rank}</span>}
+            {anime.status && <span className="rounded bg-zinc-800 px-2 py-1 text-zinc-300">{anime.status}</span>}
+            {anime.year && <span className="rounded bg-zinc-800 px-2 py-1 text-zinc-300">{anime.year}</span>}
+            {anime.episodes && <span className="rounded bg-zinc-800 px-2 py-1 text-zinc-300">{anime.episodes} episodes</span>}
+            {anime.type && <span className="rounded bg-zinc-800 px-2 py-1 text-zinc-300">{anime.type}</span>}
+            {anime.rating && <span className="rounded bg-zinc-800 px-2 py-1 text-zinc-300">{anime.rating}</span>}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {(anime.genres ?? []).map((g) => (
+              <Link key={g.mal_id} href={`/browse?q=&genre=${g.mal_id}`} className="rounded-full border border-violet-500/50 px-3 py-1 text-xs text-violet-300 hover:bg-violet-900/40">
+                {g.name}
+              </Link>
+            ))}
+          </div>
+          <p className="mt-4 max-w-3xl text-sm leading-relaxed text-zinc-300">{anime.synopsis ?? "No synopsis available."}</p>
+          <div className="mt-6 flex max-w-md flex-col gap-3 sm:flex-row">
+            <Link href={`/watch/${anime.mal_id}`} className="rounded-lg bg-violet-600 px-5 py-2.5 text-center text-sm font-semibold text-white hover:bg-violet-500">
+              ▶ Watch demo
+            </Link>
+            <div className="flex-1"><WatchlistButton anime={anime} /></div>
+          </div>
+          {fromMock && (
+            <p className="mt-4 max-w-xl rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
+              Showing sample data — Jikan API was unreachable.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {similar.length > 0 && (
+        <section className="mt-12">
+          <h2 className="mb-1 text-2xl font-bold text-white">More like this</h2>
+          <p className="mb-4 text-xs text-zinc-500">AI stub: ranked by shared genres, then score. No API key needed.</p>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            {similar.map((a, i) => (
+              <AnimeCard key={a.mal_id} anime={a} index={i} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
