@@ -207,11 +207,14 @@ export async function getAdminStats(): Promise<AdminStats> {
   };
   const client = getWriteClient();
   if (!client) return stats;
+  // Alias after the null guard: TS does not carry the narrowing into
+  // the nested helper functions below.
+  const db: SupabaseClient = client;
   async function countRows(
     table: string,
   ): Promise<{ rows: number | null; latestFetchedAt: string | null }> {
     try {
-      const { data, count, error } = await client
+      const { data, count, error } = await db
         .from(table)
         .select("fetched_at", { count: "exact" })
         .order("fetched_at", { ascending: false })
@@ -227,7 +230,7 @@ export async function getAdminStats(): Promise<AdminStats> {
   }
   async function countOnly(table: string): Promise<number | null> {
     try {
-      const { count, error } = await client
+      const { count, error } = await db
         .from(table)
         .select("id", { count: "exact", head: true });
       return error ? null : (count ?? null);

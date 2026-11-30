@@ -43,7 +43,7 @@ export default function AdminPage() {
         setState({ kind: "error", message: json.error ?? `Request failed (${res.status}).` });
         return;
       }
-      setState({ kind: "ready", stats: json as AdminStats & { admin: string; generatedAt: string } });
+      setState({ kind: "ready", stats: json as unknown as AdminStats & { admin: string; generatedAt: string } });
     })();
     return () => {
       cancelled = true;
