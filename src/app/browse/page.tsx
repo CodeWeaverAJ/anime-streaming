@@ -35,7 +35,7 @@ function BrowseInner() {
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16">
       <h1 className="mt-8 text-3xl font-extrabold text-white">Explore Anime</h1>
-      <p className="mt-1 text-sm text-[#94a3b8]">Search powered by the Jikan API (MyAnimeList data).</p>
+      <p className="mt-1 text-sm text-[#94a3b8]">Search powered by Jikan and AniList.</p>
 
       <form
         className="mt-6 flex flex-col gap-3 sm:flex-row"
@@ -73,7 +73,7 @@ function BrowseInner() {
 
       {fromMock && (
         <p className="mt-4 rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
-          Jikan API unreachable right now — showing built-in sample data.
+          Jikan and AniList are both unreachable right now — showing built-in sample data.
         </p>
       )}
 

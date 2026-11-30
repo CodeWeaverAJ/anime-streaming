@@ -9,7 +9,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: "ANIMYRA — Enter Another World",
-  description: "ANIMYRA — a premium anime discovery platform: trending, seasonal, movies, your library, and AI recommendations. Data: Jikan / MyAnimeList API. Video: legal public test streams only.",
+  description: "ANIMYRA — a premium anime discovery platform: trending, seasonal, movies, your library, and AI recommendations. Data: Jikan / AniList. Video: legal public test streams only.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -19,7 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Navbar />
         <main className="flex-1 pb-20 md:pb-0">{children}</main>
         <footer className="border-t border-[#25283a] py-6 text-center text-xs text-[#94a3b8]">
-          ANIMYRA — Enter Another World. Data: Jikan / MyAnimeList API. Video: legal public
+          ANIMYRA — Enter Another World. Data: Jikan / AniList. Video: legal public
           test streams only. No copyrighted episodes are hosted, scraped, or linked.
         </footer>
         <MobileNav />

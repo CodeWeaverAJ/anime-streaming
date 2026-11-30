@@ -154,13 +154,13 @@ export default function Home() {
 
       {fromMock && (
         <p className="mt-4 rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
-          Jikan API is unreachable from this browser right now (it rate-limits / blocks some
-          networks) — showing built-in sample data. The page still works; retry later for live data.
+          Both Jikan and AniList were unreachable from this browser right now — showing
+          built-in sample data. The page still works; retry later for live data.
         </p>
       )}
 
       {loading ? (
-        <p className="mt-10 text-center text-[#94a3b8]">Loading anime from Jikan…</p>
+        <p className="mt-10 text-center text-[#94a3b8]">Loading anime…</p>
       ) : (
         <>
           <Row id="trending" title="Trending" subtitle="Most popular anime right now" items={top.slice(0, 12)} href="/browse" />
@@ -198,7 +198,7 @@ export default function Home() {
             )}
           </section>
 
-          <Row id="latest" title="Latest Episodes" subtitle="Currently airing — new episodes as they are listed on Jikan" items={airing} href="/schedule" />
+          <Row id="latest" title="Latest Episodes" subtitle="Currently airing — new episodes as they are listed" items={airing} href="/schedule" />
           <Row id="season" title="Popular This Season" subtitle="What everyone is watching this season" items={season} href="/browse" />
           <Row id="top-rated" title="Top Rated" subtitle="Highest-scored anime of all time" items={[...top].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 12)} href="/browse" />
           <Row id="recommended" title="Recommended For You" subtitle={watchlist.length ? "Based on your library — genre similarity, AI stub" : "Based on top-rated anime — add to your library for personal picks"} items={recommended} href="/ai" />

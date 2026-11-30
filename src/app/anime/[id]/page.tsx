@@ -39,7 +39,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="text-2xl font-bold text-white">Anime not found</h1>
-        <p className="mt-2 text-[#94a3b8]">Jikan may be down, or this ID does not exist.</p>
+        <p className="mt-2 text-[#94a3b8]">Jikan and AniList may both be down, or this ID does not exist.</p>
         <Link href="/browse" className="mt-6 inline-block rounded-lg bg-[#8b5cf6] px-5 py-2.5 text-sm font-semibold text-white">← Back to Explore</Link>
       </div>
     );
@@ -77,7 +77,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
           </div>
           {fromMock && (
             <p className="mt-4 max-w-xl rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
-              Showing sample data — Jikan API was unreachable.
+              Showing sample data — Jikan and AniList were both unreachable.
             </p>
           )}
         </div>

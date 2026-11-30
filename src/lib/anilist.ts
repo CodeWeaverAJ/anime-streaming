@@ -1,0 +1,284 @@
+// AniList GraphQL (https://graphql.anilist.co) — free, public, no key needed.
+// Fallback data source when Jikan is unreachable from the user's browser
+// (rate-limited / blocked on some networks, reported 30 Nov 2026).
+// Metadata and posters only, same as Jikan — no video, no scraping.
+// AniList ids differ from MAL ids: when AniList returns no idMal we use a
+// synthetic mal_id (1_000_000 + AniList id) so the existing Anime type,
+// cards and /anime/[id] links keep working; getAnimeById reverses it.
+
+import type { Anime, AnimeGenre } from "./jikan";
+
+const ENDPOINT = "https://graphql.anilist.co";
+const FETCH_TIMEOUT_MS = 8000;
+// Real MAL ids are well under 1,000,000; synthetic ids live above it.
+const SYNTHETIC_OFFSET = 1_000_000;
+
+// Jikan genre ids for the AniList genre names we are likely to see.
+// (Action 1, Adventure 2, Fantasy 10, Drama 8, Supernatural 37 match the
+// mock data in jikan.ts.) Unknown names get a stable synthetic id.
+const GENRE_IDS: Record<string, number> = {
+  Action: 1,
+  Adventure: 2,
+  Comedy: 4,
+  Drama: 8,
+  Fantasy: 10,
+  Horror: 14,
+  Mystery: 7,
+  Romance: 22,
+  "Sci-Fi": 24,
+  "Slice of Life": 36,
+  Sports: 30,
+  Supernatural: 37,
+  Suspense: 41,
+  Ecchi: 9,
+  "Boys Love": 28,
+  "Girls Love": 26,
+  "Award Winning": 46,
+  Gourmet: 47,
+  Erotica: 49,
+  Psychological: 40,
+  Thriller: 41,
+  Historical: 13,
+  Military: 38,
+  Mecha: 17,
+  Music: 18,
+  School: 23,
+  Shounen: 27,
+  Shoujo: 25,
+  Seinen: 42,
+  Josei: 45,
+  Isekai: 63,
+  "Super Power": 31,
+  Vampire: 32,
+  Parody: 19,
+  "Martial Arts": 16,
+  Demons: 6,
+  Game: 11,
+  Harem: 35,
+  "Space": 29,
+  Cars: 3,
+  Kids: 15,
+  Police: 39,
+};
+
+export function anilistGenreId(name: string): number {
+  const known = GENRE_IDS[name];
+  if (known) return known;
+  // Stable synthetic id for display-only genres (never a real Jikan id).
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) % 10000;
+  return 10000 + hash;
+}
+
+export function anilistGenreName(genreId: number): string | undefined {
+  for (const [name, id] of Object.entries(GENRE_IDS)) {
+    if (id === genreId) return name;
+  }
+  return undefined;
+}
+
+interface AniListMedia {
+  id: number;
+  idMal?: number | null;
+  title?: { romaji?: string | null; english?: string | null; native?: string | null } | null;
+  coverImage?: { large?: string | null; extraLarge?: string | null } | null;
+  averageScore?: number | null;
+  popularity?: number | null;
+  episodes?: number | null;
+  status?: string | null;
+  season?: string | null;
+  seasonYear?: number | null;
+  startDate?: { year?: number | null } | null;
+  description?: string | null;
+  genres?: string[] | null;
+  format?: string | null;
+  duration?: number | null;
+  studios?: { nodes?: { name?: string | null }[] | null } | null;
+}
+
+const MEDIA_FIELDS = `
+  id idMal
+  title { romaji english native }
+  coverImage { large extraLarge }
+  averageScore popularity episodes status season seasonYear
+  startDate { year }
+  description genres format duration
+  studios { nodes { name } }
+`;
+
+const STATUS_MAP: Record<string, string> = {
+  FINISHED: "Finished Airing",
+  RELEASING: "Currently Airing",
+  NOT_YET_RELEASED: "Not yet aired",
+  CANCELLED: "Cancelled",
+  HIATUS: "Hiatus",
+};
+
+const FORMAT_MAP: Record<string, string> = {
+  TV: "TV",
+  TV_SHORT: "TV",
+  MOVIE: "Movie",
+  SPECIAL: "Special",
+  OVA: "OVA",
+  ONA: "ONA",
+  MUSIC: "Music",
+};
+
+function stripHtml(text: string | null | undefined): string | null {
+  if (!text) return null;
+  return text
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function mapAniListMedia(m: AniListMedia): Anime {
+  const imageUrl =
+    m.coverImage?.large ?? m.coverImage?.extraLarge ?? "";
+  return {
+    mal_id: m.idMal ?? SYNTHETIC_OFFSET + m.id,
+    title: m.title?.romaji ?? m.title?.english ?? "Unknown",
+    title_english: m.title?.english ?? null,
+    title_japanese: m.title?.native ?? null,
+    images: {
+      jpg: {
+        image_url: imageUrl,
+        large_image_url: m.coverImage?.extraLarge ?? imageUrl,
+      },
+    },
+    score: m.averageScore != null ? m.averageScore / 10 : null,
+    popularity: m.popularity ?? null,
+    episodes: m.episodes ?? null,
+    status: m.status ? (STATUS_MAP[m.status] ?? m.status) : null,
+    year: m.seasonYear ?? m.startDate?.year ?? null,
+    season: m.season ? m.season.toLowerCase() : null,
+    synopsis: stripHtml(m.description),
+    genres: (m.genres ?? []).map((name) => ({ mal_id: anilistGenreId(name), name })),
+    rating: null,
+    type: m.format ? (FORMAT_MAP[m.format] ?? m.format) : null,
+    duration: m.duration ? `${m.duration} min per ep` : null,
+    studios: (m.studios?.nodes ?? [])
+      .filter((s) => s?.name)
+      .map((s) => ({ name: s.name as string })),
+  };
+}
+
+async function fetchAniList<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  const res = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`AniList ${res.status}`);
+  const json = (await res.json()) as { data?: T; errors?: { message: string }[] };
+  if (json.errors?.length) throw new Error(`AniList ${json.errors[0].message}`);
+  if (!json.data) throw new Error("AniList empty response");
+  return json.data;
+}
+
+const PAGE_QUERY = `
+  query ($page: Int, $perPage: Int, $sort: [MediaSort], $status: MediaStatus, $format: MediaFormat, $season: MediaSeason, $seasonYear: Int, $search: String, $genre: String) {
+    Page(page: $page, perPage: $perPage) {
+      media(sort: $sort, status: $status, format: $format, season: $season, seasonYear: $seasonYear, search: $search, genre: $genre, type: ANIME) {
+        ${MEDIA_FIELDS}
+      }
+    }
+  }
+`;
+
+export interface AniListPageOptions {
+  sort?: string[];
+  status?: string;
+  format?: string;
+  season?: string;
+  seasonYear?: number;
+  search?: string;
+  genre?: string;
+}
+
+export async function anilistPage(limit = 12, opts: AniListPageOptions = {}): Promise<Anime[]> {
+  const data = await fetchAniList<{ Page: { media: AniListMedia[] } }>(PAGE_QUERY, {
+    page: 1,
+    perPage: limit,
+    sort: opts.sort ?? ["SCORE_DESC"],
+    status: opts.status ?? null,
+    format: opts.format ?? null,
+    season: opts.season ?? null,
+    seasonYear: opts.seasonYear ?? null,
+    search: opts.search ?? null,
+    genre: opts.genre ?? null,
+  });
+  return (data.Page.media ?? []).map(mapAniListMedia);
+}
+
+export async function anilistSearch(query: string, genreName?: string, limit = 24): Promise<Anime[]> {
+  return anilistPage(limit, {
+    sort: ["SCORE_DESC"],
+    search: query.trim() || undefined,
+    genre: genreName,
+  });
+}
+
+const MEDIA_BY_ID_QUERY = `
+  query ($id: Int, $idMal: Int) {
+    Media(id: $id, idMal: $idMal) {
+      ${MEDIA_FIELDS}
+    }
+  }
+`;
+
+/** Fetch one anime by MAL id (or by synthetic id, which reverses to an AniList id). */
+export async function anilistByMalId(id: string): Promise<Anime | null> {
+  const num = Number(id);
+  if (!Number.isFinite(num)) return null;
+  let media: AniListMedia | null = null;
+  if (num >= SYNTHETIC_OFFSET) {
+    const data = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ID_QUERY, {
+      id: num - SYNTHETIC_OFFSET,
+      idMal: null,
+    });
+    media = data.Media;
+  } else {
+    const data = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ID_QUERY, {
+      id: null,
+      idMal: num,
+    });
+    media = data.Media;
+    // Some ids in links may be AniList ids rather than MAL ids.
+    if (!media) {
+      const retry = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ID_QUERY, {
+        id: num,
+        idMal: null,
+      });
+      media = retry.Media;
+    }
+  }
+  return media ? mapAniListMedia(media) : null;
+}
+
+export async function anilistGenres(): Promise<AnimeGenre[]> {
+  const data = await fetchAniList<{ GenreCollection: string[] }>(
+    `query { GenreCollection }`,
+    {},
+  );
+  return (data.GenreCollection ?? []).map((name) => ({
+    mal_id: anilistGenreId(name),
+    name,
+  }));
+}
+
+/** Current AniList season (WINTER/SPRING/SUMMER/FALL) for "this season" rows. */
+export function currentSeason(): { season: string; seasonYear: number } {
+  const now = new Date();
+  const month = now.getMonth(); // 0-based
+  const season =
+    month <= 2 ? "WINTER" : month <= 5 ? "SPRING" : month <= 8 ? "SUMMER" : "FALL";
+  return { season, seasonYear: now.getFullYear() };
+}
