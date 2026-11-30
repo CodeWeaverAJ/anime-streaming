@@ -243,26 +243,33 @@ export async function searchAnime(query: string, genreId?: number): Promise<{ da
 }
 
 /** Autocomplete suggestions for Explore search: top few matches by title.
- * Jikan first, AniList fallback, mock last — same order as the main search. */
-export async function searchAnimeSuggestions(query: string): Promise<Anime[]> {
+ * Jikan first, AniList fallback, mock last — same order as the main search.
+ * fromMock is true only when the mock list was used, so the Supabase cache
+ * (src/lib/supabase-cache.ts) only stores real results. */
+export async function searchAnimeSuggestions(
+  query: string,
+): Promise<{ data: Anime[]; fromMock: boolean }> {
   const q = query.trim();
-  if (q.length < 2) return [];
+  if (q.length < 2) return { data: [], fromMock: false };
   try {
     const params = new URLSearchParams({ limit: "6", order_by: "score", sort: "desc", q });
     const json = await fetchJson<{ data: Anime[] }>(`${BASE}/anime?${params}`);
     const data = json.data ?? [];
     rememberAnimeList(data);
-    return data;
+    return { data, fromMock: false };
   } catch {
     try {
-      return await anilistSearch(q, undefined, 6);
+      return { data: await anilistSearch(q, undefined, 6), fromMock: false };
     } catch {
       const lower = q.toLowerCase();
-      return MOCK_ANIME.filter(
-        (a) =>
-          a.title.toLowerCase().includes(lower) ||
-          (a.title_english ?? "").toLowerCase().includes(lower),
-      ).slice(0, 6);
+      return {
+        data: MOCK_ANIME.filter(
+          (a) =>
+            a.title.toLowerCase().includes(lower) ||
+            (a.title_english ?? "").toLowerCase().includes(lower),
+        ).slice(0, 6),
+        fromMock: true,
+      };
     }
   }
 }
@@ -617,17 +624,23 @@ export async function getAnimeEpisodes(
   }
 }
 
-export async function getGenres(): Promise<AnimeGenre[]> {
+export async function getGenres(): Promise<{ data: AnimeGenre[]; fromMock: boolean }> {
   try {
     const json = await fetchJson<{ data: AnimeGenre[] }>(`${BASE}/genres/anime?filter=genres`);
-    return json.data ?? [];
+    return { data: json.data ?? [], fromMock: false };
   } catch {
     try {
-      return await anilistGenres();
+      return { data: await anilistGenres(), fromMock: false };
     } catch {
+      // Mock-derived genres: only the genres of the 6 built-in anime.
+      // fromMock is true so the Supabase cache never stores this short
+      // list as if it were the real genre list.
       const seen = new Map<number, string>();
       for (const a of MOCK_ANIME) for (const g of a.genres ?? []) seen.set(g.mal_id, g.name);
-      return [...seen.entries()].map(([mal_id, name]) => ({ mal_id, name }));
+      return {
+        data: [...seen.entries()].map(([mal_id, name]) => ({ mal_id, name })),
+        fromMock: true,
+      };
     }
   }
 }

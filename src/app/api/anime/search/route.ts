@@ -1,8 +1,12 @@
 // GET /api/anime/search?q=&genres=1,10&year=&season=&type=&status=
 //   &minScore=&sort=&studio=&page=1&limit=24
 // Explore search with all Phase 2 Step 1 filters + pagination.
-// Cached 10 min (search results are per-query; the cache key is the URL).
+// Supabase list cache first (10 min; the cache key is the full query
+// string), then Jikan -> AniList -> mock. Mock results are never cached;
+// a stale cached entry is served instead of the mock when both upstreams
+// fail. Cached 10 min (search results are per-query).
 import { searchAnimePaged, type ExploreFilters } from "@/lib/jikan";
+import { withCache } from "@/lib/supabase-cache";
 import { apiJson, limitParam } from "@/lib/api-response";
 
 export const revalidate = 600;
@@ -19,6 +23,7 @@ export async function GET(request: Request) {
     .filter((s) => s !== "")
     .map((s) => Number(s))
     .filter((n) => Number.isFinite(n));
+  const limit = limitParam(url, 24);
   const filters: ExploreFilters = {
     q: p.get("q") ?? undefined,
     genreIds: genreIds.length ? genreIds : undefined,
@@ -30,6 +35,14 @@ export async function GET(request: Request) {
     sort: p.get("sort") ?? undefined,
     studio: p.get("studio") ?? undefined,
   };
-  const r = await searchAnimePaged(filters, page, limitParam(url, 24));
+  const r = await withCache(
+    "anime_list_cache",
+    "cache_key",
+    `search?${p.toString()}`,
+    600,
+    "upstream",
+    () => searchAnimePaged(filters, page, limit),
+    (v) => !v.fromMock,
+  );
   return apiJson(r, 600);
 }
