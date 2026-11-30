@@ -14,6 +14,7 @@
 
 import {
   anilistByMalId,
+  anilistCharacters,
   anilistByStudio,
   anilistByTitle,
   anilistGenres,
@@ -52,6 +53,35 @@ export interface Anime {
   type?: string | null;
   duration?: string | null;
   studios?: { name: string }[];
+  trailer?: { youtube_id?: string | null; url?: string | null } | null;
+}
+
+export interface AnimeVoiceActor {
+  name: string;
+  language?: string | null;
+  image_url?: string | null;
+}
+
+export interface AnimeCharacter {
+  name: string;
+  image_url?: string | null;
+  role: string; // Main | Supporting | Background
+  voice_actors: AnimeVoiceActor[];
+}
+
+export interface AnimeEpisode {
+  episode: number;
+  title?: string | null;
+  aired?: string | null;
+  filler?: boolean;
+  recap?: boolean;
+}
+
+export interface EpisodeResult {
+  data: AnimeEpisode[];
+  hasNextPage: boolean;
+  lastPage: number;
+  available: boolean; // false when neither source can list episode titles
 }
 
 const BASE = "https://api.jikan.moe/v4";
@@ -453,6 +483,13 @@ export async function getAnimeById(id: string): Promise<{ data: Anime | null; fr
   try {
     const json = await fetchJson<{ data: Anime }>(`${BASE}/anime/${id}`);
     const data = json.data ?? null;
+    if (data) {
+      // Jikan returns trailer.youtube_id (official YouTube trailer).
+      // Keep it on the Anime object so the detail page can embed it.
+      data.trailer = data.trailer?.youtube_id
+        ? { youtube_id: data.trailer.youtube_id, url: data.trailer.url ?? `https://www.youtube.com/watch?v=${data.trailer.youtube_id}` }
+        : null;
+    }
     rememberAnime(data);
     return { data, fromMock: false };
   } catch {
@@ -481,6 +518,102 @@ export async function getAnimeById(id: string): Promise<{ data: Anime | null; fr
     }
     const found = MOCK_ANIME.find((a) => String(a.mal_id) === id) ?? null;
     return { data: found, fromMock: true };
+  }
+}
+
+
+// --- Detail page, Phase 2 Step 2: characters, episodes, trailer ---
+// Trailer lives on Anime.trailer (Jikan trailer.youtube_id, or AniList
+// trailer.site === "youtube" via mapAniListMedia in anilist.ts).
+
+export async function getAnimeCharacters(
+  id: string,
+): Promise<{ data: AnimeCharacter[]; available: boolean }> {
+  // Jikan first: /anime/{id}/characters, with voice actors + language.
+  try {
+    const json = await fetchJson<{
+      data: {
+        character: { name: string; images?: { jpg?: { image_url?: string } } };
+        role?: string | null;
+        voice_actors?: { person?: { name?: string; images?: { jpg?: { image_url?: string } } }; language?: string | null }[];
+      }[];
+    }>(`${BASE}/anime/${id}/characters`);
+    const data: AnimeCharacter[] = (json.data ?? [])
+      .filter((c) => c?.character?.name)
+      .map((c) => {
+        const seen = new Set<string>();
+        const voice_actors: AnimeVoiceActor[] = [];
+        for (const va of c.voice_actors ?? []) {
+          const name = va?.person?.name;
+          if (!name) continue;
+          const key = `${name}|${va.language ?? ""}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          voice_actors.push({
+            name,
+            language: va.language ?? null,
+            image_url: va.person?.images?.jpg?.image_url ?? null,
+          });
+        }
+        // Japanese first, then English, then the rest.
+        const langRank = (l?: string | null) =>
+          l === "Japanese" ? 0 : l === "English" ? 1 : 2;
+        voice_actors.sort((a, b) => langRank(a.language) - langRank(b.language));
+        return {
+          name: c.character.name,
+          image_url: c.character.images?.jpg?.image_url ?? null,
+          role: c.role ?? "Supporting",
+          voice_actors: voice_actors.slice(0, 3),
+        };
+      });
+    return { data, available: true };
+  } catch {
+    // AniList fallback: characters + voice actors (no language there).
+    try {
+      const data = await anilistCharacters(id);
+      return { data, available: data.length > 0 };
+    } catch {
+      return { data: [], available: false };
+    }
+  }
+}
+
+export async function getAnimeEpisodes(
+  id: string,
+  page = 1,
+): Promise<EpisodeResult> {
+  // Jikan only: AniList has no per-episode titles, so there is no
+  // AniList fallback for episode titles. If Jikan fails (e.g. a
+  // synthetic AniList-only id, or an upstream outage), available is
+  // false and the detail page says so honestly instead of inventing
+  // episode titles.
+  try {
+    const json = await fetchJson<{
+      data: {
+        mal_id?: number;
+        title?: string | null;
+        title_romanji?: string | null;
+        aired?: string | null;
+        filler?: boolean;
+        recap?: boolean;
+      }[];
+      pagination?: { last_visible_page?: number; has_next_page?: boolean };
+    }>(`${BASE}/anime/${id}/episodes?page=${page}`);
+    const data: AnimeEpisode[] = (json.data ?? []).map((e, i) => ({
+      episode: e.mal_id ?? (page - 1) * 100 + i + 1,
+      title: e.title_romanji ?? e.title ?? null,
+      aired: e.aired ?? null,
+      filler: Boolean(e.filler),
+      recap: Boolean(e.recap),
+    }));
+    return {
+      data,
+      hasNextPage: json.pagination?.has_next_page ?? false,
+      lastPage: json.pagination?.last_visible_page ?? page,
+      available: true,
+    };
+  } catch {
+    return { data: [], hasNextPage: false, lastPage: page, available: false };
   }
 }
 

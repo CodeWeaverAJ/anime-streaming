@@ -8,7 +8,7 @@
 // synthetic mal_id (1_000_000 + AniList id) so the existing Anime type,
 // cards and /anime/[id] links keep working; getAnimeById reverses it.
 
-import type { Anime, AnimeGenre } from "./jikan";
+import type { Anime, AnimeGenre, AnimeCharacter } from "./jikan";
 import { rememberAnime, rememberAnimeList } from "./anime-cache";
 
 const ENDPOINT = "https://graphql.anilist.co";
@@ -96,6 +96,7 @@ interface AniListMedia {
   genres?: string[] | null;
   format?: string | null;
   duration?: number | null;
+  trailer?: { id?: string | null; site?: string | null; thumbnail?: string | null } | null;
   studios?: { nodes?: { name?: string | null }[] | null } | null;
 }
 
@@ -106,6 +107,7 @@ const MEDIA_FIELDS = `
   averageScore popularity episodes status season seasonYear
   startDate { year }
   description genres format duration
+  trailer { id site thumbnail }
   studios { nodes { name } }
 `;
 
@@ -166,6 +168,10 @@ export function mapAniListMedia(m: AniListMedia): Anime {
     rating: null,
     type: m.format ? (FORMAT_MAP[m.format] ?? m.format) : null,
     duration: m.duration ? `${m.duration} min per ep` : null,
+    trailer:
+      m.trailer?.site === "youtube" && m.trailer.id
+        ? { youtube_id: m.trailer.id, url: `https://www.youtube.com/watch?v=${m.trailer.id}` }
+        : null,
     studios: (m.studios?.nodes ?? [])
       .filter((s) => s?.name)
       .map((s) => ({ name: s.name as string })),
@@ -373,6 +379,65 @@ export async function anilistByTitle(title: string): Promise<Anime | null> {
   const found = exact ?? results[0];
   rememberAnime(found);
   return found;
+}
+
+
+// --- Characters (Phase 2, Step 2) ---
+// AniList Media.characters connection. Two separate queries, one variable
+// each (same null-variable lesson as the by-id fix): by AniList id for
+// synthetic ids, by MAL id otherwise. Voice actors are queried without a
+// language argument (the Staff language field is not reliably present);
+// Jikan remains the primary source and supplies the language.
+
+interface AniListCharacterEdge {
+  role?: string | null;
+  node?: { id?: number | null; name?: { full?: string | null } | null; image?: { large?: string | null } | null } | null;
+  voiceActors?: { id?: number | null; name?: { full?: string | null } | null; image?: { large?: string | null } | null }[] | null;
+}
+
+const CHARACTERS_FIELDS = `
+  characters(perPage: 25, sort: [ROLE, RELEVANCE]) {
+    edges {
+      role
+      node { id name { full } image { large } }
+      voiceActors { id name { full } image { large } }
+    }
+  }
+`;
+
+function mapAniListCharacters(edges: AniListCharacterEdge[] | null | undefined): AnimeCharacter[] {
+  return (edges ?? [])
+    .filter((e) => e?.node?.name?.full)
+    .map((e) => ({
+      name: e.node!.name!.full as string,
+      image_url: e.node!.image?.large ?? null,
+      role: e.role === "MAIN" ? "Main" : e.role === "SUPPORTING" ? "Supporting" : "Background",
+      voice_actors: (e.voiceActors ?? [])
+        .filter((v) => v?.name?.full)
+        .map((v) => ({ name: v.name!.full as string, language: null, image_url: v.image?.large ?? null })),
+    }));
+}
+
+export async function anilistCharacters(id: string): Promise<AnimeCharacter[]> {
+  const num = Number(id);
+  if (!Number.isFinite(num)) return [];
+  if (num >= SYNTHETIC_OFFSET) {
+    const data = await fetchAniList<{ Media: { characters?: { edges?: AniListCharacterEdge[] } | null } | null }>(
+      `query ($id: Int) { Media(id: $id) { ${CHARACTERS_FIELDS} } }`,
+      { id: num - SYNTHETIC_OFFSET },
+    );
+    return mapAniListCharacters(data.Media?.characters?.edges);
+  }
+  const byMal = await fetchAniList<{ Media: { characters?: { edges?: AniListCharacterEdge[] } | null } | null }>(
+    `query ($idMal: Int) { Media(idMal: $idMal) { ${CHARACTERS_FIELDS} } }`,
+    { idMal: num },
+  );
+  if (byMal.Media?.characters?.edges?.length) return mapAniListCharacters(byMal.Media.characters.edges);
+  const byId = await fetchAniList<{ Media: { characters?: { edges?: AniListCharacterEdge[] } | null } | null }>(
+    `query ($id: Int) { Media(id: $id) { ${CHARACTERS_FIELDS} } }`,
+    { id: num },
+  );
+  return mapAniListCharacters(byId.Media?.characters?.edges);
 }
 
 export async function anilistGenres(): Promise<AnimeGenre[]> {

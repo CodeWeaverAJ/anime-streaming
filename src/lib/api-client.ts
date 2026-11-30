@@ -11,10 +11,10 @@
 // still remember the cards the user saw, and the detail lookup still falls
 // back to the exact card just tapped if the server returns nothing.
 
-import type { Anime, AnimeGenre, ExploreFilters, ExploreResult } from "@/lib/jikan";
+import type { Anime, AnimeGenre, ExploreFilters, ExploreResult, AnimeCharacter, AnimeEpisode, EpisodeResult } from "@/lib/jikan";
 import { loadCachedAnime, rememberAnime, rememberAnimeList } from "@/lib/anime-cache";
 
-export type { Anime, AnimeGenre, ExploreFilters, ExploreResult };
+export type { Anime, AnimeGenre, ExploreFilters, ExploreResult, AnimeCharacter, AnimeEpisode, EpisodeResult };
 
 async function fetchApi<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: "application/json" } });
@@ -120,4 +120,30 @@ export async function getAnimeById(
 export async function getGenres(): Promise<AnimeGenre[]> {
   const r = await fetchApi<{ data: AnimeGenre[] }>("/api/anime/genres");
   return r.data;
+}
+
+// Phase 2, Step 2 — detail page extras, via our own /api routes only.
+export async function getAnimeCharacters(
+  id: string,
+): Promise<{ data: AnimeCharacter[]; available: boolean }> {
+  try {
+    return await fetchApi<{ data: AnimeCharacter[]; available: boolean }>(
+      `/api/anime/${encodeURIComponent(id)}/characters`,
+    );
+  } catch {
+    return { data: [], available: false };
+  }
+}
+
+export async function getAnimeEpisodes(
+  id: string,
+  page = 1,
+): Promise<EpisodeResult> {
+  try {
+    return await fetchApi<EpisodeResult>(
+      `/api/anime/${encodeURIComponent(id)}/episodes?page=${page}`,
+    );
+  } catch {
+    return { data: [], hasNextPage: false, lastPage: page, available: false };
+  }
 }

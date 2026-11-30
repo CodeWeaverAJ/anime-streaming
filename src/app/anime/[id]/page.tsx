@@ -4,7 +4,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import AnimeCard from "@/components/AnimeCard";
 import WatchlistButton from "@/components/WatchlistButton";
-import { getAnimeById, getTopAnime, type Anime } from "@/lib/api-client";
+import { getAnimeById, getTopAnime, getAnimeCharacters, getAnimeEpisodes, type Anime, type AnimeCharacter, type AnimeEpisode } from "@/lib/api-client";
 import { recommendSimilar } from "@/lib/recommendations";
 
 export default function AnimeDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -15,13 +15,26 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
   const [fromMock, setFromMock] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [characters, setCharacters] = useState<AnimeCharacter[]>([]);
+  const [charsAvailable, setCharsAvailable] = useState(true);
+  const [showAllChars, setShowAllChars] = useState(false);
+  const [episodes, setEpisodes] = useState<AnimeEpisode[]>([]);
+  const [epAvailable, setEpAvailable] = useState(true);
+  const [epPage, setEpPage] = useState(1);
+  const [epHasNext, setEpHasNext] = useState(false);
+  const [epLoadingMore, setEpLoadingMore] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setNotFound(false);
     (async () => {
-      const [detail, top] = await Promise.all([getAnimeById(id), getTopAnime(24)]);
+      const [detail, top, chars, eps] = await Promise.all([
+        getAnimeById(id),
+        getTopAnime(24),
+        getAnimeCharacters(id),
+        getAnimeEpisodes(id, 1),
+      ]);
       if (cancelled) return;
       if (!detail.data) {
         setNotFound(true);
@@ -29,6 +42,12 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
         setAnime(detail.data);
         setSimilar(recommendSimilar(detail.data, top.data, 6));
       }
+      setCharacters(chars.data);
+      setCharsAvailable(chars.available);
+      setEpisodes(eps.data);
+      setEpAvailable(eps.available);
+      setEpPage(1);
+      setEpHasNext(eps.hasNextPage);
       setFromMock(detail.fromMock || top.fromMock);
       setLoading(false);
     })();
@@ -93,6 +112,120 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
           )}
         </div>
       </div>
+
+      {/* Trailer — official YouTube trailer only, where the source provides one */}
+      <section className="mt-12">
+        <h2 className="mb-4 text-2xl font-bold text-white">Trailer</h2>
+        {anime.trailer?.youtube_id ? (
+          <div className="aspect-video w-full max-w-3xl overflow-hidden rounded-xl border border-[#25283a] bg-black">
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${anime.trailer.youtube_id}`}
+              title={`${anime.title_english ?? anime.title} trailer`}
+              className="h-full w-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+        ) : (
+          <p className="text-sm text-[#94a3b8]">No official trailer available for this anime.</p>
+        )}
+      </section>
+
+      {/* Characters + voice actors */}
+      <section className="mt-12">
+        <h2 className="mb-1 text-2xl font-bold text-white">Characters</h2>
+        <p className="mb-4 text-xs text-[#94a3b8]">Main and supporting characters, with their voice actors where available.</p>
+        {!charsAvailable && characters.length === 0 ? (
+          <p className="text-sm text-[#94a3b8]">Character data is not available for this anime right now.</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              {(showAllChars ? characters : characters.slice(0, 12)).map((c) => (
+                <div key={c.name} className="overflow-hidden rounded-xl border border-[#25283a] bg-[#111321]">
+                  {c.image_url ? (
+                    <img src={c.image_url} alt={c.name} loading="lazy" className="aspect-[3/4] w-full object-cover object-top" />
+                  ) : (
+                    <div className="flex aspect-[3/4] w-full items-center justify-center bg-[#191d30] text-4xl text-[#94a3b8]">{c.name.charAt(0)}</div>
+                  )}
+                  <div className="p-3">
+                    <p className="text-sm font-semibold text-white">{c.name}</p>
+                    <p className="mt-1 text-xs text-[#22d3ee]">{c.role}</p>
+                    {c.voice_actors.length > 0 && (
+                      <div className="mt-2 space-y-1">
+                        {c.voice_actors.map((va) => (
+                          <p key={`${va.name}-${va.language ?? ""}`} className="text-xs text-[#94a3b8]">
+                            {va.name}{va.language ? ` · ${va.language}` : ""}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {characters.length > 12 && (
+              <button
+                onClick={() => setShowAllChars((v) => !v)}
+                className="mt-4 rounded-lg border border-[#25283a] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#191d30]"
+              >
+                {showAllChars ? "Show fewer" : `Show all ${characters.length} characters`}
+              </button>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* Episode list */}
+      <section className="mt-12">
+        <h2 className="mb-1 text-2xl font-bold text-white">Episodes</h2>
+        <p className="mb-4 text-xs text-[#94a3b8]">
+          {anime.episodes ? `${anime.episodes} episodes in total` : "Episode list"}
+        </p>
+        {!epAvailable ? (
+          <p className="text-sm text-[#94a3b8]">
+            Episode titles are not available for this anime right now — Jikan is the only source
+            for episode titles, and it did not answer. The episode count above is from the detail data.
+          </p>
+        ) : episodes.length === 0 ? (
+          <p className="text-sm text-[#94a3b8]">No episodes listed yet for this anime.</p>
+        ) : (
+          <>
+            <ol className="divide-y divide-[#25283a] overflow-hidden rounded-xl border border-[#25283a] bg-[#111321]">
+              {episodes.map((ep) => (
+                <li key={ep.episode} className="flex items-center gap-4 px-4 py-3">
+                  <span className="w-10 shrink-0 rounded bg-[#191d30] px-2 py-1 text-center text-xs font-bold text-[#22d3ee]">
+                    {ep.episode}
+                  </span>
+                  <span className="min-w-0 flex-1 text-sm text-white">{ep.title ?? `Episode ${ep.episode}`}</span>
+                  {ep.filler && <span className="shrink-0 rounded bg-[#191d30] px-2 py-1 text-[11px] text-[#94a3b8]">Filler</span>}
+                  {ep.recap && <span className="shrink-0 rounded bg-[#191d30] px-2 py-1 text-[11px] text-[#94a3b8]">Recap</span>}
+                  {ep.aired && (
+                    <span className="hidden shrink-0 text-xs text-[#94a3b8] sm:block">
+                      {new Date(ep.aired).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+            {epHasNext && (
+              <button
+                disabled={epLoadingMore}
+                onClick={async () => {
+                  setEpLoadingMore(true);
+                  const next = await getAnimeEpisodes(id, epPage + 1);
+                  setEpisodes((prev) => [...prev, ...next.data]);
+                  setEpPage(epPage + 1);
+                  setEpHasNext(next.hasNextPage);
+                  setEpLoadingMore(false);
+                }}
+                className="mt-4 rounded-lg border border-[#25283a] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#191d30] disabled:opacity-50"
+              >
+                {epLoadingMore ? "Loading…" : "Load more episodes"}
+              </button>
+            )}
+          </>
+        )}
+      </section>
 
       {similar.length > 0 && (
         <section className="mt-12">
