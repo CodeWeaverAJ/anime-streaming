@@ -171,3 +171,74 @@ export async function withCache<T>(
     throw err;
   }
 }
+
+// --- Admin stats (Phase 9) — SERVER ONLY, service-role client. ---
+// Row counts + latest fetch per cache table, and user/library totals.
+// Returns nulls when the service-role key (or a table) is missing, so
+// the admin page can say what is not set up instead of crashing.
+
+export interface CacheTableStats {
+  table: string;
+  rows: number | null;
+  latestFetchedAt: string | null;
+}
+
+export interface AdminStats {
+  cacheConfigured: boolean;
+  serviceKeyConfigured: boolean;
+  cache: CacheTableStats[];
+  users: { profiles: number | null; libraryRows: number | null };
+}
+
+const CACHE_TABLES = [
+  "anime_list_cache",
+  "anime_detail_cache",
+  "anime_genre_cache",
+  "anime_character_cache",
+  "anime_episode_cache",
+];
+
+export async function getAdminStats(): Promise<AdminStats> {
+  const stats: AdminStats = {
+    cacheConfigured: isSupabaseCacheConfigured,
+    serviceKeyConfigured: serviceConfigured,
+    cache: CACHE_TABLES.map((table) => ({ table, rows: null, latestFetchedAt: null })),
+    users: { profiles: null, libraryRows: null },
+  };
+  const client = getWriteClient();
+  if (!client) return stats;
+  async function countRows(
+    table: string,
+  ): Promise<{ rows: number | null; latestFetchedAt: string | null }> {
+    try {
+      const { data, count, error } = await client
+        .from(table)
+        .select("fetched_at", { count: "exact" })
+        .order("fetched_at", { ascending: false })
+        .limit(1);
+      if (error) return { rows: null, latestFetchedAt: null };
+      return {
+        rows: count ?? null,
+        latestFetchedAt: (data?.[0]?.fetched_at as string | undefined) ?? null,
+      };
+    } catch {
+      return { rows: null, latestFetchedAt: null };
+    }
+  }
+  async function countOnly(table: string): Promise<number | null> {
+    try {
+      const { count, error } = await client
+        .from(table)
+        .select("id", { count: "exact", head: true });
+      return error ? null : (count ?? null);
+    } catch {
+      return null;
+    }
+  }
+  stats.cache = await Promise.all(
+    CACHE_TABLES.map(async (table) => ({ table, ...(await countRows(table)) })),
+  );
+  stats.users.profiles = await countOnly("profiles");
+  stats.users.libraryRows = await countOnly("user_library");
+  return stats;
+}
