@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import type { Anime } from "@/lib/jikan";
+import { rememberAnime } from "@/lib/anime-cache";
 import WatchlistButton from "./WatchlistButton";
 
 export default function AnimeCard({ anime, index = 0 }: { anime: Anime; index?: number }) {
@@ -13,7 +14,7 @@ export default function AnimeCard({ anime, index = 0 }: { anime: Anime; index?: 
       transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.4) }}
       className="group overflow-hidden rounded-xl border border-[#25283a] bg-[#111321] transition hover:border-[#8b5cf6]/60"
     >
-      <Link href={`/anime/${anime.mal_id}`} className="block">
+      <Link href={`/anime/${anime.mal_id}`} className="block" onClick={() => rememberAnime(anime)}>
         <div className="relative aspect-[3/4] overflow-hidden bg-[#191d30]">
           {/* plain <img>: avoids next/image remote-pattern config for MAL CDN */}
           <img

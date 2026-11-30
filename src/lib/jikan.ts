@@ -5,17 +5,20 @@
 // page never breaks if the API is down or rate-limited (429).
 // Fallback order (added 30 Nov 2026, after Jikan failed from the user's
 // phone in Brave): Jikan first, then AniList GraphQL (no key), then the
-// built-in mock anime. fromMock is true ONLY when the mock is used —
-// AniList success means live data, so no sample-data warning is shown.
+// session cache of anime already seen in a list, then the built-in mock
+// anime. fromMock is true ONLY when the mock is used — AniList success
+// means live data, so no sample-data warning is shown.
 
 import {
   anilistByMalId,
+  anilistByTitle,
   anilistGenres,
   anilistPage,
   anilistSearch,
   currentSeason,
   anilistGenreName,
 } from "./anilist";
+import { loadCachedAnime, rememberAnime, rememberAnimeList } from "./anime-cache";
 
 export interface AnimeGenre {
   mal_id: number;
@@ -118,7 +121,9 @@ async function fetchJson<T>(url: string): Promise<T> {
 export async function getTopAnime(limit = 24): Promise<{ data: Anime[]; fromMock: boolean }> {
   try {
     const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?limit=${limit}`);
-    return { data: json.data ?? [], fromMock: false };
+    const data = json.data ?? [];
+    rememberAnimeList(data);
+    return { data, fromMock: false };
   } catch {
     try {
       return { data: await anilistPage(limit, { sort: ["SCORE_DESC"] }), fromMock: false };
@@ -131,7 +136,9 @@ export async function getTopAnime(limit = 24): Promise<{ data: Anime[]; fromMock
 export async function getSeasonNow(limit = 12): Promise<{ data: Anime[]; fromMock: boolean }> {
   try {
     const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/now?limit=${limit}`);
-    return { data: json.data ?? [], fromMock: false };
+    const data = json.data ?? [];
+    rememberAnimeList(data);
+    return { data, fromMock: false };
   } catch {
     try {
       const { season, seasonYear } = currentSeason();
@@ -154,7 +161,9 @@ export async function getTopFiltered(params: {
     if (params.filter) q.set("filter", params.filter);
     if (params.type) q.set("type", params.type);
     const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?${q}`);
-    return { data: json.data ?? [], fromMock: false };
+    const data = json.data ?? [];
+    rememberAnimeList(data);
+    return { data, fromMock: false };
   } catch {
     try {
       // Map Jikan's filter/type to AniList: airing -> RELEASING,
@@ -177,7 +186,9 @@ export async function getTopFiltered(params: {
 export async function getUpcoming(limit = 12): Promise<{ data: Anime[]; fromMock: boolean }> {
   try {
     const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/upcoming?limit=${limit}`);
-    return { data: json.data ?? [], fromMock: false };
+    const data = json.data ?? [];
+    rememberAnimeList(data);
+    return { data, fromMock: false };
   } catch {
     try {
       return { data: await anilistPage(limit, { sort: ["POPULARITY_DESC"], status: "NOT_YET_RELEASED" }), fromMock: false };
@@ -194,7 +205,9 @@ export async function searchAnime(query: string, genreId?: number): Promise<{ da
     if (q) params.set("q", q);
     if (genreId) params.set("genres", String(genreId));
     const json = await fetchJson<{ data: Anime[] }>(`${BASE}/anime?${params}`);
-    return { data: json.data ?? [], fromMock: false };
+    const data = json.data ?? [];
+    rememberAnimeList(data);
+    return { data, fromMock: false };
   } catch {
     try {
       // AniList search takes a genre name, not a Jikan genre id.
@@ -212,9 +225,17 @@ export async function searchAnime(query: string, genreId?: number): Promise<{ da
 }
 
 export async function getAnimeById(id: string): Promise<{ data: Anime | null; fromMock: boolean }> {
+  // Order: Jikan -> AniList by id -> session cache of a card the user
+  // already saw -> AniList by that cached title -> mock.
+  // The cache step is what fixes the reported bug: an AniList-only card
+  // (synthetic id, e.g. an unreleased anime with no MAL entry) whose
+  // by-id lookup fails must not fall through to the mock list, which has
+  // no synthetic id and would return null = "Anime not found".
   try {
     const json = await fetchJson<{ data: Anime }>(`${BASE}/anime/${id}`);
-    return { data: json.data ?? null, fromMock: false };
+    const data = json.data ?? null;
+    rememberAnime(data);
+    return { data, fromMock: false };
   } catch {
     try {
       // AniList ids differ from MAL ids: anilistByMalId queries by idMal,
@@ -222,7 +243,22 @@ export async function getAnimeById(id: string): Promise<{ data: Anime | null; fr
       const found = await anilistByMalId(id);
       if (found) return { data: found, fromMock: false };
     } catch {
-      // Fall through to the mock below.
+      // Fall through to the cache / title search below.
+    }
+    const cached = loadCachedAnime(id);
+    if (cached) {
+      // The card the user just tapped: try to refresh it by title, but
+      // the cached card itself is the safe fallback — never "not found".
+      const title = cached.title ?? cached.title_english ?? null;
+      if (title) {
+        try {
+          const byTitle = await anilistByTitle(title);
+          if (byTitle) return { data: byTitle, fromMock: false };
+        } catch {
+          // Fall through to the cached card below.
+        }
+      }
+      return { data: cached, fromMock: false };
     }
     const found = MOCK_ANIME.find((a) => String(a.mal_id) === id) ?? null;
     return { data: found, fromMock: true };

@@ -14,9 +14,12 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
   const [loading, setLoading] = useState(true);
   const [fromMock, setFromMock] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setNotFound(false);
     (async () => {
       const [detail, top] = await Promise.all([getAnimeById(id), getTopAnime(24)]);
       if (cancelled) return;
@@ -32,7 +35,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, retry]);
 
   if (loading) return <p className="mt-16 text-center text-[#94a3b8]">Loading…</p>;
   if (notFound || !anime) {
@@ -40,7 +43,15 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="text-2xl font-bold text-white">Anime not found</h1>
         <p className="mt-2 text-[#94a3b8]">Jikan and AniList may both be down, or this ID does not exist.</p>
-        <Link href="/browse" className="mt-6 inline-block rounded-lg bg-[#8b5cf6] px-5 py-2.5 text-sm font-semibold text-white">← Back to Explore</Link>
+        <div className="mt-6 flex justify-center gap-3">
+          <button
+            onClick={() => setRetry((r) => r + 1)}
+            className="rounded-lg bg-[#8b5cf6] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#7c3aed]"
+          >
+            ↻ Try again
+          </button>
+          <Link href="/browse" className="rounded-lg border border-[#25283a] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#191d30]">← Back to Explore</Link>
+        </div>
       </div>
     );
   }

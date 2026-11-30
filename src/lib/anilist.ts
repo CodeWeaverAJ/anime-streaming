@@ -7,6 +7,7 @@
 // cards and /anime/[id] links keep working; getAnimeById reverses it.
 
 import type { Anime, AnimeGenre } from "./jikan";
+import { rememberAnime, rememberAnimeList } from "./anime-cache";
 
 const ENDPOINT = "https://graphql.anilist.co";
 const FETCH_TIMEOUT_MS = 8000;
@@ -215,7 +216,9 @@ export async function anilistPage(limit = 12, opts: AniListPageOptions = {}): Pr
     search: opts.search ?? null,
     genre: opts.genre ?? null,
   });
-  return (data.Page.media ?? []).map(mapAniListMedia);
+  const mapped = (data.Page.media ?? []).map(mapAniListMedia);
+  rememberAnimeList(mapped);
+  return mapped;
 }
 
 export async function anilistSearch(query: string, genreName?: string, limit = 24): Promise<Anime[]> {
@@ -226,9 +229,29 @@ export async function anilistSearch(query: string, genreName?: string, limit = 2
   });
 }
 
-const MEDIA_BY_ID_QUERY = `
-  query ($id: Int, $idMal: Int) {
-    Media(id: $id, idMal: $idMal) {
+/**
+ * By-id lookups use TWO separate queries, each with ONE variable only.
+ * The old single query sent the other variable as null
+ * (`Media(id: $id, idMal: $idMal)` with idMal: null), and AniList's
+ * single-object Media query can treat an explicit null as a filter and
+ * return null — while the Page list query (which also sends nulls) works
+ * fine. That mismatch is the most likely reason list rows loaded but
+ * tapping an AniList-only card said "Anime not found": the card's
+ * synthetic id (1,000,000 + AniList id) only exists in AniList, so a
+ * null Media result fell through to the 6 mock anime, which have no
+ * synthetic id, and getAnimeById returned null.
+ */
+const MEDIA_BY_ANILIST_ID_QUERY = `
+  query ($id: Int) {
+    Media(id: $id) {
+      ${MEDIA_FIELDS}
+    }
+  }
+`;
+
+const MEDIA_BY_MAL_ID_QUERY = `
+  query ($idMal: Int) {
+    Media(idMal: $idMal) {
       ${MEDIA_FIELDS}
     }
   }
@@ -240,27 +263,47 @@ export async function anilistByMalId(id: string): Promise<Anime | null> {
   if (!Number.isFinite(num)) return null;
   let media: AniListMedia | null = null;
   if (num >= SYNTHETIC_OFFSET) {
-    const data = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ID_QUERY, {
+    const data = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ANILIST_ID_QUERY, {
       id: num - SYNTHETIC_OFFSET,
-      idMal: null,
     });
     media = data.Media;
   } else {
-    const data = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ID_QUERY, {
-      id: null,
+    const data = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_MAL_ID_QUERY, {
       idMal: num,
     });
     media = data.Media;
     // Some ids in links may be AniList ids rather than MAL ids.
     if (!media) {
-      const retry = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ID_QUERY, {
+      const retry = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ANILIST_ID_QUERY, {
         id: num,
-        idMal: null,
       });
       media = retry.Media;
     }
   }
-  return media ? mapAniListMedia(media) : null;
+  const mapped = media ? mapAniListMedia(media) : null;
+  rememberAnime(mapped);
+  return mapped;
+}
+
+/**
+ * Fallback for a detail page whose id lookup returned nothing: find the
+ * anime by title. Used with the title of the card the user just tapped
+ * (kept in the session cache in jikan.ts), so a failed by-id lookup does
+ * not have to end in "Anime not found".
+ */
+export async function anilistByTitle(title: string): Promise<Anime | null> {
+  const q = title.trim();
+  if (!q) return null;
+  const results = await anilistSearch(q, undefined, 5);
+  if (!results.length) return null;
+  const lower = q.toLowerCase();
+  const exact =
+    results.find((a) => (a.title ?? "").toLowerCase() === lower) ??
+    results.find((a) => (a.title_english ?? "").toLowerCase() === lower) ??
+    results.find((a) => (a.title ?? "").toLowerCase().startsWith(lower));
+  const found = exact ?? results[0];
+  rememberAnime(found);
+  return found;
 }
 
 export async function anilistGenres(): Promise<AnimeGenre[]> {
