@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import AnimeCard from "@/components/AnimeCard";
 import { getAnimeById, getSeasonNow, getTopAnime, getTopFiltered, getUpcoming, type Anime } from "@/lib/api-client";
@@ -95,18 +95,40 @@ export default function Home() {
 
   const heroes = (season.length ? season : top).slice(0, 5);
   const hero = heroes[heroIndex % Math.max(heroes.length, 1)];
+  // Manual hero control (swipe / arrows / dots) also restarts the
+  // auto-advance timer, so the carousel does not jump away right after
+  // the viewer picked a slide.
+  const [heroNonce, setHeroNonce] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+  const goHero = (next: number) => {
+    if (heroes.length < 1) return;
+    setHeroIndex(((next % heroes.length) + heroes.length) % heroes.length);
+    setHeroNonce((n) => n + 1);
+  };
 
   useEffect(() => {
     if (heroes.length < 2) return;
     const timer = setInterval(() => setHeroIndex((i) => (i + 1) % heroes.length), 6000);
     return () => clearInterval(timer);
-  }, [heroes.length]);
+  }, [heroes.length, heroNonce]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16">
       {/* Cinematic hero carousel */}
       {hero && (
-        <section className="relative mt-6 overflow-hidden rounded-2xl border border-[#25283a] bg-[#111321]">
+        <section
+          className="relative mt-6 touch-pan-y overflow-hidden rounded-2xl border border-[#25283a] bg-[#111321]"
+          onTouchStart={(e) => {
+            touchStartX.current = e.touches[0].clientX;
+          }}
+          onTouchEnd={(e) => {
+            if (touchStartX.current == null) return;
+            const dx = e.changedTouches[0].clientX - touchStartX.current;
+            touchStartX.current = null;
+            if (Math.abs(dx) < 50) return; // short tap / wobble, not a swipe
+            goHero(heroIndex + (dx < 0 ? 1 : -1));
+          }}
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={hero.mal_id}
@@ -157,7 +179,7 @@ export default function Home() {
                     {heroes.map((h, i) => (
                       <button
                         key={h.mal_id}
-                        onClick={() => setHeroIndex(i)}
+                        onClick={() => goHero(i)}
                         aria-label={`Show ${h.title_english ?? h.title}`}
                         className={`h-1.5 rounded-full transition-all ${i === heroIndex % heroes.length ? "w-8 bg-[#8b5cf6]" : "w-3 bg-[#94a3b8]/50 hover:bg-[#94a3b8]"}`}
                       />
@@ -167,6 +189,29 @@ export default function Home() {
               </div>
             </motion.div>
           </AnimatePresence>
+          {/* Manual swipe controls: the hero auto-advances, but the viewer
+              must be able to move it themselves — big thumb-friendly
+              arrows, always visible on mobile and desktop. */}
+          {heroes.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => goHero(heroIndex - 1)}
+                aria-label="Previous featured anime"
+                className="absolute left-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-2xl font-bold leading-none text-white backdrop-blur hover:bg-black/70"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={() => goHero(heroIndex + 1)}
+                aria-label="Next featured anime"
+                className="absolute right-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-2xl font-bold leading-none text-white backdrop-blur hover:bg-black/70"
+              >
+                ›
+              </button>
+            </>
+          )}
         </section>
       )}
 

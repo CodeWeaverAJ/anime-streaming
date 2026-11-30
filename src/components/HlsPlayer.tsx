@@ -29,12 +29,17 @@ export default function HlsPlayer({
   resumeKey,
   nextEpisodeLabel,
   onPlayNext,
+  containerClassName,
 }: {
   src: string;
   title: string;
   resumeKey: string;
   nextEpisodeLabel?: string | null;
   onPlayNext?: () => void;
+  /** Override the video frame styling — the watch page uses it to make
+      the player edge-to-edge on phones (like a mobile video app) instead
+      of a floating desktop-style box. Defaults to the boxed frame. */
+  containerClassName?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -268,7 +273,7 @@ export default function HlsPlayer({
 
   return (
     <div>
-      <div className="relative overflow-hidden rounded-xl border border-[#25283a] bg-black">
+      <div className={containerClassName ?? "relative overflow-hidden rounded-xl border border-[#25283a] bg-black"}>
         <video
           ref={videoRef}
           controls

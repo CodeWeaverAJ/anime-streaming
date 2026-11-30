@@ -834,6 +834,33 @@ export async function getAnimeCharacters(
   );
 }
 
+const EPISODE_PAGE_SIZE = 100; // same page size Jikan uses
+
+/**
+ * Plain numbered episode list from a known total count — Episode 1..N,
+ * no invented titles or air dates. The detail/watch pages render
+ * `Episode N` for title-less entries.
+ */
+function synthesiseEpisodes(total: number, page: number): EpisodeResult {
+  const start = (page - 1) * EPISODE_PAGE_SIZE + 1;
+  const end = Math.min(total, page * EPISODE_PAGE_SIZE);
+  const data: AnimeEpisode[] = [];
+  for (let ep = start; ep <= end; ep++) {
+    data.push({ episode: ep, title: null, aired: null });
+  }
+  return {
+    data,
+    hasNextPage: end < total,
+    lastPage: Math.max(1, Math.ceil(total / EPISODE_PAGE_SIZE)),
+    available: true,
+  };
+}
+
+/** A usable total episode count, or null when it is not known. */
+function usableTotal(total: number | null | undefined): number | null {
+  return total != null && Number.isFinite(total) && total > 0 ? total : null;
+}
+
 export async function getAnimeEpisodes(
   id: string,
   page = 1,
@@ -841,30 +868,16 @@ export async function getAnimeEpisodes(
   // Jikan only for episode TITLES: AniList has no per-episode titles.
   // Kitsu ids (2,000,000+) are different: Kitsu has no episode titles
   // either, but it DOES give the episode count — so synthesise a plain
-  // numbered list (Episode 1..N, no invented titles or air dates) instead
-  // of a dead "unavailable" note, so the Episodes section and the watch
-  // page have tappable episodes. The detail/watch pages render
-  // `Episode N` for title-less entries.
+  // numbered list instead of a dead "unavailable" note, so the Episodes
+  // section and the watch page have tappable episodes.
   const num = Number(id);
   if (Number.isFinite(num) && num >= KITSU_OFFSET) {
     const anime = await kitsuById(id).catch(() => null);
-    const total = anime?.episodes ?? null;
-    if (total == null || !Number.isFinite(total) || total <= 0) {
+    const total = usableTotal(anime?.episodes);
+    if (total == null) {
       return { data: [], hasNextPage: false, lastPage: page, available: false };
     }
-    const PAGE_SIZE = 100; // same page size Jikan uses
-    const start = (page - 1) * PAGE_SIZE + 1;
-    const end = Math.min(total, page * PAGE_SIZE);
-    const data: AnimeEpisode[] = [];
-    for (let ep = start; ep <= end; ep++) {
-      data.push({ episode: ep, title: null, aired: null });
-    }
-    return {
-      data,
-      hasNextPage: end < total,
-      lastPage: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-      available: true,
-    };
+    return synthesiseEpisodes(total, page);
   }
   try {
     const json = await fetchJson<{
@@ -892,7 +905,29 @@ export async function getAnimeEpisodes(
       available: true,
     };
   } catch {
-    return { data: [], hasNextPage: false, lastPage: page, available: false };
+    // Jikan failed: fall back to the anime's own known total episode
+    // count before giving up — a numbered list with no titles is honest
+    // and tappable, a dead "unavailable" note is not. Fast sources first
+    // (the card just tapped, the built-in mock — the same count the card
+    // already shows), then the live detail lookup capped at 4s so a
+    // hanging upstream cannot stall the page. Only when the count is
+    // genuinely unknown (still airing, no count anywhere) do we return
+    // unavailable.
+    const cached = usableTotal(loadCachedAnime(id)?.episodes);
+    if (cached != null) return synthesiseEpisodes(cached, page);
+    const mocked = usableTotal(MOCK_ANIME.find((a) => String(a.mal_id) === id)?.episodes);
+    if (mocked != null) return synthesiseEpisodes(mocked, page);
+    const detail = await Promise.race([
+      getAnimeById(id).catch(() => ({ data: null as Anime | null })),
+      new Promise<{ data: null }>((resolve) =>
+        setTimeout(() => resolve({ data: null }), 4000),
+      ),
+    ]);
+    const total = usableTotal(detail.data?.episodes);
+    if (total == null) {
+      return { data: [], hasNextPage: false, lastPage: page, available: false };
+    }
+    return synthesiseEpisodes(total, page);
   }
 }
 

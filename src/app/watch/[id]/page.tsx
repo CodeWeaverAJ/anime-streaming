@@ -5,6 +5,7 @@ import { use, useEffect, useState } from "react";
 import HlsPlayer from "@/components/HlsPlayer";
 import WatchlistButton from "@/components/WatchlistButton";
 import { DEMO_STREAMS } from "@/lib/demo-streams";
+import { officialWatchLinks } from "@/lib/video-sources";
 import { getAnimeById, getAnimeEpisodes, type Anime, type AnimeEpisode } from "@/lib/api-client";
 import { setLibraryProgress, useLibraryItem } from "@/lib/library";
 
@@ -20,6 +21,9 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
   const stream = DEMO_STREAMS.find((s) => s.id === streamId) ?? DEMO_STREAMS[0];
   const [episodes, setEpisodes] = useState<AnimeEpisode[]>([]);
   const [episodesAvailable, setEpisodesAvailable] = useState(true);
+  const [epPage, setEpPage] = useState(1);
+  const [epHasNext, setEpHasNext] = useState(false);
+  const [epLoadingMore, setEpLoadingMore] = useState(false);
   const [episode, setEpisode] = useState(1);
   const libraryItem = useLibraryItem(Number(id));
 
@@ -32,6 +36,8 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
       if (cancelled) return;
       setEpisodes(r.data);
       setEpisodesAvailable(r.available);
+      setEpPage(1);
+      setEpHasNext(r.hasNextPage);
     });
     return () => {
       cancelled = true;
@@ -64,8 +70,35 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
     setEpisode(n);
   };
 
+  // Long series (e.g. One Piece, 1000+ episodes) load 100 at a time —
+  // the button below appends the next page so every episode stays
+  // tappable instead of stopping at episode 100.
+  const loadMoreEpisodes = async () => {
+    if (epLoadingMore || !epHasNext) return;
+    setEpLoadingMore(true);
+    try {
+      const r = await getAnimeEpisodes(id, epPage + 1);
+      if (r.data.length) {
+        setEpisodes((prev) => [...prev, ...r.data.filter((e) => !prev.some((p) => p.episode === e.episode))]);
+        setEpPage(epPage + 1);
+        setEpHasNext(r.hasNextPage);
+      } else {
+        setEpHasNext(false);
+      }
+    } finally {
+      setEpLoadingMore(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16">
+      {/* Unmistakable demo notice, first thing on the page: the player
+          below is a public test stream, never the real episode. */}
+      <div className="mt-4 rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs font-medium text-amber-200">
+        Demo player only — this is <strong>not</strong> the real episode. The video below is a
+        public test stream. To watch the real episodes, use the licensed services linked
+        under the player.
+      </div>
       <p className="mt-6 text-sm">
         <Link href={`/anime/${id}`} className="text-violet-300 hover:text-violet-200">← Back to details</Link>
       </p>
@@ -78,7 +111,9 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
         See README.md for how to convert your own legal video to HLS.
       </p>
 
-      <div className="mt-6">
+      {/* Edge-to-edge on phones, like a mobile video app — the boxed
+          desktop-style frame is only kept on wider screens. */}
+      <div className="mt-6 -mx-4 sm:mx-0">
         <HlsPlayer
           key={`${stream.url}-ep${episode}`}
           src={stream.url}
@@ -86,8 +121,36 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
           resumeKey={`${id}-ep${episode}-${streamId}`}
           nextEpisodeLabel={nextLabel}
           onPlayNext={hasNext ? playNext : undefined}
+          containerClassName="relative overflow-hidden bg-black sm:rounded-xl sm:border sm:border-[#25283a]"
         />
       </div>
+
+      {/* Real episodes live on licensed services — the demo player can
+          never play them, so tapping an episode must offer a real path. */}
+      {anime && (
+        <div className="mt-6">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-[#94a3b8]">
+            Watch the real episodes on
+          </h2>
+          <p className="mt-1 text-xs text-[#94a3b8]">
+            ANIMYRA hosts no episodes. Watch the real episode on the service that licensed it:
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {officialWatchLinks(anime).map((s) => (
+              <a
+                key={s.id}
+                href={s.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#25283a] bg-[#111321] px-3 py-2.5 text-sm font-semibold text-white hover:border-[#8b5cf6]/60"
+              >
+                <span>{s.name}</span>
+                <span className="shrink-0 text-xs font-normal text-[#94a3b8]">Search there ↗</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="mt-6">
         <h2 className="text-sm font-bold uppercase tracking-wider text-[#94a3b8]">
@@ -101,22 +164,34 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
         ) : episodes.length === 0 ? (
           <p className="mt-2 text-sm text-[#94a3b8]">No episode list for this title yet.</p>
         ) : (
-          <div className="mt-2 flex max-h-48 flex-wrap gap-2 overflow-y-auto rounded-xl border border-[#25283a] bg-[#111321] p-3">
-            {episodes.map((e) => (
+          <>
+            <div className="mt-2 flex max-h-48 flex-wrap gap-2 overflow-y-auto rounded-xl border border-[#25283a] bg-[#111321] p-3">
+              {episodes.map((e) => (
+                <button
+                  key={e.episode}
+                  onClick={() => pickEpisode(e.episode)}
+                  title={e.title ?? `Episode ${e.episode}`}
+                  className={`min-h-11 min-w-11 rounded-lg px-3 py-2 text-sm font-semibold ${
+                    e.episode === episode
+                      ? "bg-[#8b5cf6] text-white"
+                      : "bg-[#191d30] text-zinc-300 hover:bg-zinc-700"
+                  }`}
+                >
+                  {e.episode}
+                </button>
+              ))}
+            </div>
+            {epHasNext && (
               <button
-                key={e.episode}
-                onClick={() => pickEpisode(e.episode)}
-                title={e.title ?? `Episode ${e.episode}`}
-                className={`min-w-11 rounded-lg px-3 py-2 text-sm font-semibold ${
-                  e.episode === episode
-                    ? "bg-[#8b5cf6] text-white"
-                    : "bg-[#191d30] text-zinc-300 hover:bg-zinc-700"
-                }`}
+                type="button"
+                onClick={() => void loadMoreEpisodes()}
+                disabled={epLoadingMore}
+                className="mt-3 w-full rounded-lg border border-[#25283a] bg-[#111321] px-4 py-2.5 text-sm font-semibold text-white hover:border-[#8b5cf6]/60 disabled:opacity-50"
               >
-                {e.episode}
+                {epLoadingMore ? "Loading…" : "Load more episodes →"}
               </button>
-            ))}
-          </div>
+            )}
+          </>
         )}
         {libraryItem && (
           <p className="mt-2 text-xs text-[#94a3b8]">
