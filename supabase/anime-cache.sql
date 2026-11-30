@@ -94,14 +94,19 @@ alter table public.anime_genre_cache enable row level security;
 alter table public.anime_character_cache enable row level security;
 alter table public.anime_episode_cache enable row level security;
 
+drop policy if exists "public read list cache" on public.anime_list_cache;
 create policy "public read list cache"
   on public.anime_list_cache for select using (true);
+drop policy if exists "public read detail cache" on public.anime_detail_cache;
 create policy "public read detail cache"
   on public.anime_detail_cache for select using (true);
+drop policy if exists "public read genre cache" on public.anime_genre_cache;
 create policy "public read genre cache"
   on public.anime_genre_cache for select using (true);
+drop policy if exists "public read character cache" on public.anime_character_cache;
 create policy "public read character cache"
   on public.anime_character_cache for select using (true);
+drop policy if exists "public read episode cache" on public.anime_episode_cache;
 create policy "public read episode cache"
   on public.anime_episode_cache for select using (true);
 -- No insert/update/delete policies for the anon role: writes happen only
