@@ -1,5 +1,5 @@
 // GET /api/anime/[id] — one anime by MAL id (or synthetic AniList id).
-// Server-side: Supabase detail cache first (1h), then Jikan -> AniList
+// Server-side: Supabase detail cache first (1h), then Jikan -> AniList -> Kitsu
 // by id -> mock. Only real results are cached (a null or mock result is
 // never stored); a stale cached entry is served instead of the mock when
 // both upstreams fail. The client-side session cache fallback (exact card

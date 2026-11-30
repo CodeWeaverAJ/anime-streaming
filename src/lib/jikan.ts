@@ -9,15 +9,20 @@
 // Every fetch below has a mock-data fallback so the page never breaks if
 // the API is down or rate-limited (429).
 // Fallback order (server routes): Jikan first, then AniList GraphQL
-// (no key), then the session cache of anime already seen in a list
+// (no key), then Kitsu (no key, the reliable one when the other two are
+// blocked), then the session cache of anime already seen in a list
 // (client-side, in getAnimeById via api-client.ts), then the built-in
-// mock anime. fromMock is true ONLY when the mock is used — AniList
-// success means live data, so no sample-data warning is shown.
+// mock anime. fromMock is true ONLY when the mock is used — AniList or
+// Kitsu success means live data, so no sample-data warning is shown.
 // BROWSER FALLBACK order (api-client.ts only, via { anilistFirst: true }):
-// AniList first, then Jikan. AniList is the one proven reachable from
-// real user browsers in India, while Jikan from a browser is slow —
-// trying Jikan first would burn its 8s timeout before AniList is even
-// tried, on top of the ~16s the server route already spent.
+// AniList first, then Kitsu, then Jikan. AniList is the one proven
+// reachable from real user browsers in India, Kitsu is the reliable
+// fallback when AniList is also blocked, and Jikan from a browser is
+// slow — trying Jikan first would burn its 8s timeout before the others
+// are even tried, on top of the ~16s the server route already spent.
+// Kitsu ids live at synthetic mal_id 2,000,000+ (see kitsu.ts) and must
+// never be sent to AniList as ids — AniList would read them as its own
+// id (num - 1,000,000) and could return a DIFFERENT anime's data.
 
 import {
   anilistAiringSchedule,
@@ -32,6 +37,17 @@ import {
   currentSeason,
   anilistGenreName,
 } from "./anilist";
+import {
+  KITSU_OFFSET,
+  kitsuById,
+  kitsuFiltered,
+  kitsuGenres,
+  kitsuSearch,
+  kitsuSearchPaged,
+  kitsuSeasonNow,
+  kitsuTop,
+  kitsuUpcoming,
+} from "./kitsu";
 import { loadCachedAnime, rememberAnime, rememberAnimeList } from "./anime-cache";
 
 export interface AnimeGenre {
@@ -169,18 +185,24 @@ export interface SourceOptions {
 }
 
 /**
- * Try the two live sources in order; fall back to the mock only when
- * both fail. Each attempt is a thunk, so the second source is only
- * called if the first throws — with anilistFirst, a fast AniList
- * answer means Jikan (and its 8s timeout) is never touched.
+ * Try the live sources in order; fall back to the mock only when all
+ * fail. Each attempt is a thunk, so a later source is only called if
+ * the earlier ones throw — with anilistFirst, a fast AniList answer
+ * means Jikan (and its 8s timeout) is never touched. Server order is
+ * Jikan -> AniList -> Kitsu; browser order (anilistFirst) is AniList ->
+ * Kitsu -> Jikan, because Kitsu is the reliable one when AniList is
+ * also blocked, while Jikan from a browser is slow.
  */
 async function withSources<T>(
   jikan: () => Promise<T>,
   anilist: () => Promise<T>,
   mock: () => T,
   anilistFirst = false,
+  kitsu?: () => Promise<T>,
 ): Promise<T> {
-  const attempts = anilistFirst ? [anilist, jikan] : [jikan, anilist];
+  const attempts = anilistFirst
+    ? [anilist, ...(kitsu ? [kitsu] : []), jikan]
+    : [jikan, anilist, ...(kitsu ? [kitsu] : [])];
   for (const fn of attempts) {
     try {
       return await fn();
@@ -205,6 +227,7 @@ export async function getTopAnime(
     async () => ({ data: await anilistPage(limit, { sort: ["SCORE_DESC"] }), fromMock: false }),
     () => ({ data: MOCK_ANIME, fromMock: true }),
     opts?.anilistFirst,
+    async () => ({ data: await kitsuTop(limit), fromMock: false }),
   );
 }
 
@@ -225,6 +248,7 @@ export async function getSeasonNow(
     },
     () => ({ data: MOCK_ANIME, fromMock: true }),
     opts?.anilistFirst,
+    async () => ({ data: await kitsuSeasonNow(limit), fromMock: false }),
   );
 }
 
@@ -265,6 +289,7 @@ export async function getTopFiltered(
       return { data: pool.length ? pool : MOCK_ANIME, fromMock: true };
     },
     opts?.anilistFirst,
+    async () => ({ data: await kitsuFiltered(params), fromMock: false }),
   );
 }
 
@@ -282,6 +307,7 @@ export async function getUpcoming(
     async () => ({ data: await anilistPage(limit, { sort: ["POPULARITY_DESC"], status: "NOT_YET_RELEASED" }), fromMock: false }),
     () => ({ data: MOCK_ANIME, fromMock: true }),
     opts?.anilistFirst,
+    async () => ({ data: await kitsuUpcoming(limit), fromMock: false }),
   );
 }
 
@@ -331,6 +357,7 @@ export async function searchAnimeSuggestions(
       };
     },
     opts?.anilistFirst,
+    async () => ({ data: await kitsuSearch(q, 6), fromMock: false }),
   );
 }
 
@@ -517,7 +544,30 @@ export async function searchAnimePaged(
     return { data: r.data, fromMock: false, hasNextPage: r.hasNextPage, total: r.total };
   };
 
-  const attempts = opts?.anilistFirst ? [tryAniList, tryJikan] : [tryJikan, tryAniList];
+  const tryKitsu = async (): Promise<ExploreResult> => {
+    // Genre filtering is not attempted on Kitsu — its genre data is too
+    // sparse to filter on reliably, so a genre-filtered search skips
+    // Kitsu entirely (falls through to the mock below).
+    if (filters.genreIds?.length) throw new Error("Kitsu cannot filter by genre");
+    const r = await kitsuSearchPaged(
+      {
+        q: q || undefined,
+        year: filters.year,
+        season: filters.season,
+        type: filters.type,
+        status: filters.status,
+        minScore: filters.minScore,
+        sort: filters.sort,
+      },
+      page,
+      limit,
+    );
+    return { data: r.data, fromMock: false, hasNextPage: r.hasNextPage, total: r.total };
+  };
+
+  const attempts = opts?.anilistFirst
+    ? [tryAniList, tryKitsu, tryJikan]
+    : [tryJikan, tryAniList, tryKitsu];
   for (const fn of attempts) {
     try {
       return await fn();
@@ -556,16 +606,28 @@ export async function getAnimeById(
   id: string,
   opts?: SourceOptions,
 ): Promise<{ data: Anime | null; fromMock: boolean }> {
-  // Order: Jikan -> AniList by id -> session cache of a card the user
-  // already saw -> AniList by that cached title -> mock. The browser
-  // fallback ({ anilistFirst: true }) swaps the first two: AniList is
-  // the one proven reachable from real user browsers. The cache step
-  // is what fixes the reported bug: an AniList-only card (synthetic
-  // id, e.g. an unreleased anime with no MAL entry) whose by-id lookup
+  // Order: Jikan -> AniList by id -> Kitsu by id (Kitsu ids only) ->
+  // session cache of a card the user already saw -> AniList by that
+  // cached title -> mock. The browser fallback ({ anilistFirst: true })
+  // swaps the first two: AniList -> Kitsu -> Jikan. Kitsu synthetic ids
+  // (2,000,000+) go to Kitsu ONLY: sending one to AniList would make it
+  // query its own id (num - 1,000,000) and could return a DIFFERENT
+  // anime's data, and Jikan would just 404 on it. The cache step is
+  // what fixes the reported bug: an AniList-only card (synthetic id,
+  // e.g. an unreleased anime with no MAL entry) whose by-id lookup
   // fails must not fall through to the mock list, which has no
   // synthetic id and would return null = "Anime not found".
   // Each live source returns null when it has no answer, so the next
   // source is tried; a real answer short-circuits.
+  const num = Number(id);
+  const isKitsuId = Number.isFinite(num) && num >= KITSU_OFFSET;
+  const tryKitsu = async (): Promise<Anime | null> => {
+    try {
+      return await kitsuById(id);
+    } catch {
+      return null;
+    }
+  };
   const tryJikan = async (): Promise<Anime | null> => {
     try {
       const json = await fetchJson<{ data: Anime }>(`${BASE}/anime/${id}`);
@@ -592,7 +654,11 @@ export async function getAnimeById(
       return null;
     }
   };
-  const attempts = opts?.anilistFirst ? [tryAnilist, tryJikan] : [tryJikan, tryAnilist];
+  const attempts = isKitsuId
+    ? [tryKitsu]
+    : opts?.anilistFirst
+      ? [tryAnilist, tryJikan]
+      : [tryJikan, tryAnilist];
   for (const fn of attempts) {
     const found = await fn();
     if (found) return { data: found, fromMock: false };
@@ -625,6 +691,14 @@ export async function getAnimeCharacters(
   id: string,
   opts?: SourceOptions,
 ): Promise<{ data: AnimeCharacter[]; available: boolean }> {
+  // Kitsu ids (2,000,000+) have no character data anywhere here: Kitsu
+  // has no characters endpoint, and AniList would read the id as its
+  // own (num - 1,000,000) and could return a DIFFERENT anime's cast.
+  // Return unavailable immediately instead of guessing.
+  const num = Number(id);
+  if (Number.isFinite(num) && num >= KITSU_OFFSET) {
+    return { data: [], available: false };
+  }
   // Jikan first: /anime/{id}/characters, with voice actors + language.
   // The browser fallback ({ anilistFirst: true }) tries AniList first.
   return withSources<{ data: AnimeCharacter[]; available: boolean }>(
@@ -684,7 +758,12 @@ export async function getAnimeEpisodes(
   // AniList fallback for episode titles. If Jikan fails (e.g. a
   // synthetic AniList-only id, or an upstream outage), available is
   // false and the detail page says so honestly instead of inventing
-  // episode titles.
+  // episode titles. Kitsu ids (2,000,000+) are short-circuited: Jikan
+  // would only 404 on them, and Kitsu has no episode titles either.
+  const num = Number(id);
+  if (Number.isFinite(num) && num >= KITSU_OFFSET) {
+    return { data: [], hasNextPage: false, lastPage: page, available: false };
+  }
   try {
     const json = await fetchJson<{
       data: {
@@ -838,5 +917,6 @@ export async function getGenres(
       };
     },
     opts?.anilistFirst,
+    async () => ({ data: await kitsuGenres(), fromMock: false }),
   );
 }

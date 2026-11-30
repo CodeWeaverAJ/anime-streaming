@@ -334,10 +334,14 @@ const MEDIA_BY_MAL_ID_QUERY = `
   }
 `;
 
-/** Fetch one anime by MAL id (or by synthetic id, which reverses to an AniList id). */
+/** Fetch one anime by MAL id (or by synthetic id, which reverses to an AniList id).
+ * Kitsu synthetic ids (2,000,000+) are NOT AniList ids — sending one
+ * here would query AniList id (num - 1,000,000) and could return a
+ * DIFFERENT anime's data, so they are refused outright. */
 export async function anilistByMalId(id: string): Promise<Anime | null> {
   const num = Number(id);
   if (!Number.isFinite(num)) return null;
+  if (num >= 2_000_000) return null; // Kitsu id — see src/lib/kitsu.ts.
   let media: AniListMedia | null = null;
   if (num >= SYNTHETIC_OFFSET) {
     const data = await fetchAniList<{ Media: AniListMedia | null }>(MEDIA_BY_ANILIST_ID_QUERY, {
@@ -423,6 +427,7 @@ function mapAniListCharacters(edges: AniListCharacterEdge[] | null | undefined):
 export async function anilistCharacters(id: string): Promise<AnimeCharacter[]> {
   const num = Number(id);
   if (!Number.isFinite(num)) return [];
+  if (num >= 2_000_000) return []; // Kitsu id — never an AniList id.
   if (num >= SYNTHETIC_OFFSET) {
     const data = await fetchAniList<{ Media: { characters?: { edges?: AniListCharacterEdge[] } | null } | null }>(
       `query ($id: Int) { Media(id: $id) { ${CHARACTERS_FIELDS} } }`,

@@ -1,5 +1,5 @@
 // GET /api/anime/season?limit=12 — anime airing this season.
-// Supabase list cache first (15 min), then Jikan -> AniList -> mock.
+// Supabase list cache first (15 min), then Jikan -> AniList -> Kitsu -> mock.
 // Mock results are never cached; a stale cached entry is served instead
 // of the mock when both upstreams fail. Cached 15 min (season/airing
 // data changes more often than top lists).

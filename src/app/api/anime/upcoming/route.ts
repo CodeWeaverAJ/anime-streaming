@@ -1,5 +1,5 @@
 // GET /api/anime/upcoming?limit=12 — upcoming / next-season anime.
-// Supabase list cache first (1h), then Jikan -> AniList -> mock.
+// Supabase list cache first (1h), then Jikan -> AniList -> Kitsu -> mock.
 // Mock results are never cached; a stale cached entry is served instead
 // of the mock when both upstreams fail. Cached 1h.
 import { getUpcoming } from "@/lib/jikan";

@@ -1,7 +1,7 @@
 // Client-side data layer for ANIMYRA.
 // Hybrid order (1 Dec 2026): SERVER FIRST, BROWSER SECOND.
 // The browser calls our own /api/anime/* Route Handlers first — the
-// server fetches Jikan -> AniList with caching, which is the fix for
+// server fetches Jikan -> AniList -> Kitsu with caching, which is the fix for
 // them being intermittently unreachable from the user's phone / network.
 // BUT the Vercel server itself cannot reach either upstream at all, so
 // the server always falls back to the 6 mock anime and the Supabase
@@ -9,7 +9,7 @@
 // CAN reach AniList — proven by the old client-side code showing real
 // Upcoming data. So when a server route answers with fromMock: true
 // (or available: false), this layer retries DIRECTLY from the browser
-// using the same getters in src/lib/jikan.ts (Jikan -> AniList -> mock).
+// using the same getters in src/lib/jikan.ts (Jikan -> AniList -> Kitsu -> mock).
 // When the browser fetch succeeds, the real data is shown and the
 // sample-data warning stays hidden; the warning only shows when BOTH
 // server and browser fail. A successful browser fetch also fire-and-

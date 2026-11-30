@@ -1,5 +1,5 @@
 // GET /api/anime/top?limit=24 — top-rated anime.
-// Server-side: Jikan first, AniList fallback, mock only if both fail.
+// Server-side: Jikan first, AniList then Kitsu fallback, mock only if all fail.
 // Supabase list cache first (1h): fresh cached real data is served with
 // no upstream call, and a stale cached entry is served instead of the
 // mock when both upstreams fail. Mock results are never cached.

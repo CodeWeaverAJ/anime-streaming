@@ -2,7 +2,7 @@
 //   &minScore=&sort=&studio=&page=1&limit=24
 // Explore search with all Phase 2 Step 1 filters + pagination.
 // Supabase list cache first (10 min; the cache key is the full query
-// string), then Jikan -> AniList -> mock. Mock results are never cached;
+// string), then Jikan -> AniList -> Kitsu -> mock. Mock results are never cached;
 // a stale cached entry is served instead of the mock when both upstreams
 // fail. Cached 10 min (search results are per-query).
 import { searchAnimePaged, type ExploreFilters } from "@/lib/jikan";

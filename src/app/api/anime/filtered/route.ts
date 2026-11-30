@@ -1,7 +1,7 @@
 // GET /api/anime/filtered?filter=airing|upcoming|bypopularity&type=movie&limit=12
 // Filtered top lists: currently-airing (Schedule), movies (Movies page),
 // upcoming, most popular. Supabase list cache first (30 min), then
-// Jikan -> AniList -> mock. Mock results are never cached; a stale cached
+// Jikan -> AniList -> Kitsu -> mock. Mock results are never cached; a stale cached
 // entry is served instead of the mock when both upstreams fail.
 // Cached 30 min.
 import { getTopFiltered } from "@/lib/jikan";

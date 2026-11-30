@@ -1,5 +1,5 @@
 // GET /api/anime/suggestions?q=frieren — autocomplete suggestions (top 6).
-// Supabase list cache first (10 min), then Jikan -> AniList -> mock.
+// Supabase list cache first (10 min), then Jikan -> AniList -> Kitsu -> mock.
 // Only real results are cached (fromMock is now reported by
 // searchAnimeSuggestions); a stale cached entry is served instead of the
 // mock when both upstreams fail. The response shape is unchanged: { data }.
