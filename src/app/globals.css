@@ -1,8 +1,20 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-animyra-bg: #080910;
+  --color-animyra-surface: #111321;
+  --color-animyra-surface-hover: #191d30;
+  --color-animyra-primary: #8b5cf6;
+  --color-animyra-secondary: #22d3ee;
+  --color-animyra-highlight: #f97316;
+  --color-animyra-text: #f8fafc;
+  --color-animyra-muted: #94a3b8;
+  --color-animyra-border: #25283a;
+}
+
 :root {
-  --background: #09090b;
-  --foreground: #f4f4f5;
+  --background: #080910;
+  --foreground: #f8fafc;
 }
 
 body {
@@ -12,6 +24,6 @@ body {
 }
 
 ::selection {
-  background: #7c3aed;
+  background: #8b5cf6;
   color: #fff;
 }

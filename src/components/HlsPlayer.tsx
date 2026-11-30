@@ -63,7 +63,7 @@ export default function HlsPlayer({ src, title }: { src: string; title: string }
 
   return (
     <div>
-      <div className="overflow-hidden rounded-xl border border-zinc-800 bg-black">
+      <div className="overflow-hidden rounded-xl border border-[#25283a] bg-black">
         <video ref={videoRef} controls playsInline preload="metadata" className="aspect-video w-full" aria-label={title} />
       </div>
       {error && (
@@ -71,10 +71,10 @@ export default function HlsPlayer({ src, title }: { src: string; title: string }
       )}
       {levels.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-zinc-400">Quality:</span>
+          <span className="text-sm text-[#94a3b8]">Quality:</span>
           <button
             onClick={() => chooseLevel(-1)}
-            className={`rounded-full px-3 py-1 text-xs font-semibold ${currentLevel === -1 ? "bg-violet-600 text-white" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${currentLevel === -1 ? "bg-[#8b5cf6] text-white" : "bg-[#191d30] text-zinc-300 hover:bg-[#191d30]"}`}
           >
             Auto
           </button>
@@ -82,16 +82,16 @@ export default function HlsPlayer({ src, title }: { src: string; title: string }
             <button
               key={l.index}
               onClick={() => chooseLevel(l.index)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${currentLevel === l.index ? "bg-violet-600 text-white" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${currentLevel === l.index ? "bg-[#8b5cf6] text-white" : "bg-[#191d30] text-zinc-300 hover:bg-[#191d30]"}`}
             >
               {l.height}p
             </button>
           ))}
-          <span className="text-xs text-zinc-500">({levels.length} renditions detected by hls.js)</span>
+          <span className="text-xs text-[#94a3b8]">({levels.length} renditions detected by hls.js)</span>
         </div>
       )}
       {levels.length === 0 && !error && (
-        <p className="mt-3 text-xs text-zinc-500">Native HLS playback (Safari) — quality is handled by the browser.</p>
+        <p className="mt-3 text-xs text-[#94a3b8]">Native HLS playback (Safari) — quality is handled by the browser.</p>
       )}
     </div>
   );

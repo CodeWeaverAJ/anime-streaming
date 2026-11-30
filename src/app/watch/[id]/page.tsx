@@ -31,7 +31,7 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
       <h1 className="mt-2 text-2xl font-extrabold text-white sm:text-3xl">
         {anime ? (anime.title_english ?? anime.title) : "Loading…"}
       </h1>
-      <p className="mt-1 text-sm text-zinc-400">
+      <p className="mt-1 text-sm text-[#94a3b8]">
         Demo player — legal public test streams only. This is <strong className="text-zinc-200">not</strong> the
         actual anime episode. See README.md for how to convert your own legal video to HLS.
       </p>
@@ -41,19 +41,19 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
       </div>
 
       <div className="mt-6">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-400">Demo source</h2>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-[#94a3b8]">Demo source</h2>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           {DEMO_STREAMS.map((s) => (
             <button
               key={s.id}
               onClick={() => setStreamId(s.id)}
               className={`rounded-xl border p-3 text-left transition ${
-                s.id === streamId ? "border-violet-500 bg-violet-950/50" : "border-zinc-800 bg-zinc-900 hover:border-zinc-600"
+                s.id === streamId ? "border-violet-500 bg-[#8b5cf6]/20" : "border-[#25283a] bg-[#111321] hover:border-zinc-600"
               }`}
             >
               <span className="block text-sm font-semibold text-white">{s.label}</span>
-              <span className="mt-1 block text-xs text-zinc-400">{s.description}</span>
-              <span className="mt-1 block truncate text-[11px] text-zinc-500">{s.url}</span>
+              <span className="mt-1 block text-xs text-[#94a3b8]">{s.description}</span>
+              <span className="mt-1 block truncate text-[11px] text-[#94a3b8]">{s.url}</span>
             </button>
           ))}
         </div>

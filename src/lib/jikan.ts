@@ -120,6 +120,36 @@ export async function getSeasonNow(limit = 12): Promise<{ data: Anime[]; fromMoc
   }
 }
 
+export async function getTopFiltered(params: {
+  filter?: string;
+  type?: string;
+  limit?: number;
+}): Promise<{ data: Anime[]; fromMock: boolean }> {
+  // Shared helper for Phase 1 homepage rows: top/filtered lists from Jikan,
+  // same 8s timeout + mock fallback as the other getters above.
+  try {
+    const q = new URLSearchParams({ limit: String(params.limit ?? 12) });
+    if (params.filter) q.set("filter", params.filter);
+    if (params.type) q.set("type", params.type);
+    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/top/anime?${q}`);
+    return { data: json.data ?? [], fromMock: false };
+  } catch {
+    const pool = params.type === "movie"
+      ? MOCK_ANIME.filter((a) => a.type === "Movie")
+      : MOCK_ANIME;
+    return { data: pool.length ? pool : MOCK_ANIME, fromMock: true };
+  }
+}
+
+export async function getUpcoming(limit = 12): Promise<{ data: Anime[]; fromMock: boolean }> {
+  try {
+    const json = await fetchJson<{ data: Anime[] }>(`${BASE}/seasons/upcoming?limit=${limit}`);
+    return { data: json.data ?? [], fromMock: false };
+  } catch {
+    return { data: MOCK_ANIME, fromMock: true };
+  }
+}
+
 export async function searchAnime(query: string, genreId?: number): Promise<{ data: Anime[]; fromMock: boolean }> {
   const q = query.trim();
   try {

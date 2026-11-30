@@ -1,4 +1,4 @@
-# AnimeStream — Learning / Portfolio Project
+# ANIMYRA — Premium Anime Discovery Platform (Phase 1)
 
 A learning anime site built with **Next.js 16 (App Router) + TypeScript + Tailwind CSS 4 +
 Framer Motion + Supabase JS client + hls.js**. Not a public business, no pirated content.

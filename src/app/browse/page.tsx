@@ -34,8 +34,8 @@ function BrowseInner() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16">
-      <h1 className="mt-8 text-3xl font-extrabold text-white">Browse Anime</h1>
-      <p className="mt-1 text-sm text-zinc-400">Search powered by the Jikan API (MyAnimeList data).</p>
+      <h1 className="mt-8 text-3xl font-extrabold text-white">Explore Anime</h1>
+      <p className="mt-1 text-sm text-[#94a3b8]">Search powered by the Jikan API (MyAnimeList data).</p>
 
       <form
         className="mt-6 flex flex-col gap-3 sm:flex-row"
@@ -49,7 +49,7 @@ function BrowseInner() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search by title…"
           aria-label="Search by title"
-          className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-violet-500"
+          className="flex-1 rounded-lg border border-[#25283a] bg-[#111321] px-3 py-2.5 text-sm text-white placeholder-[#94a3b8] outline-none focus:border-[#8b5cf6]"
         />
         <select
           value={genreId ?? ""}
@@ -59,14 +59,14 @@ function BrowseInner() {
             runSearch(query, v);
           }}
           aria-label="Filter by genre"
-          className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-sm text-white outline-none"
+          className="rounded-lg border border-[#25283a] bg-[#111321] px-3 py-2.5 text-sm text-white outline-none"
         >
           <option value="">All genres</option>
           {genres.map((g) => (
             <option key={g.mal_id} value={g.mal_id}>{g.name}</option>
           ))}
         </select>
-        <button type="submit" className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500">
+        <button type="submit" className="rounded-lg bg-[#8b5cf6] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#7c3aed]">
           Search
         </button>
       </form>
@@ -78,9 +78,9 @@ function BrowseInner() {
       )}
 
       {loading ? (
-        <p className="mt-10 text-center text-zinc-400">Searching…</p>
+        <p className="mt-10 text-center text-[#94a3b8]">Searching…</p>
       ) : results.length === 0 ? (
-        <p className="mt-10 text-center text-zinc-400">No anime found. Try a different title or genre.</p>
+        <p className="mt-10 text-center text-[#94a3b8]">No anime found. Try a different title or genre.</p>
       ) : (
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {results.map((a, i) => (
@@ -94,7 +94,7 @@ function BrowseInner() {
 
 export default function BrowsePage() {
   return (
-    <Suspense fallback={<p className="mt-10 text-center text-zinc-400">Loading…</p>}>
+    <Suspense fallback={<p className="mt-10 text-center text-[#94a3b8]">Loading…</p>}>
       <BrowseInner />
     </Suspense>
   );

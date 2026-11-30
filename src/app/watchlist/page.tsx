@@ -17,24 +17,24 @@ export default function WatchlistPage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16">
-      <h1 className="mt-8 text-3xl font-extrabold text-white">My Watchlist</h1>
-      <p className="mt-1 text-sm text-zinc-400">
+      <h1 className="mt-8 text-3xl font-extrabold text-white">My Library</h1>
+      <p className="mt-1 text-sm text-[#94a3b8]">
         {isSupabaseConfigured
           ? "Supabase is configured — cloud sync is the next step (see README.md)."
           : "Stored in your browser (localStorage) for now. Add Supabase keys in .env.local to enable cloud sync — see README.md."}
       </p>
       {items.length === 0 ? (
-        <div className="mt-10 rounded-xl border border-zinc-800 bg-zinc-900 p-8 text-center">
-          <p className="text-zinc-300">Your watchlist is empty.</p>
-          <Link href="/browse" className="mt-4 inline-block rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500">
-            Browse anime →
+        <div className="mt-10 rounded-xl border border-[#25283a] bg-[#111321] p-8 text-center">
+          <p className="text-zinc-300">Your library is empty.</p>
+          <Link href="/browse" className="mt-4 inline-block rounded-lg bg-[#8b5cf6] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#7c3aed]">
+            Explore anime →
           </Link>
         </div>
       ) : (
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {items.map((item) => (
-            <Link key={item.mal_id} href={`/anime/${item.mal_id}`} className="group overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 hover:border-violet-500/60">
-              <div className="aspect-[3/4] overflow-hidden bg-zinc-800">
+            <Link key={item.mal_id} href={`/anime/${item.mal_id}`} className="group overflow-hidden rounded-xl border border-[#25283a] bg-[#111321] hover:border-[#8b5cf6]/60">
+              <div className="aspect-[3/4] overflow-hidden bg-[#191d30]">
                 <img src={item.image_url} alt={item.title} loading="lazy" className="h-full w-full object-cover transition group-hover:scale-105" />
               </div>
               <div className="p-3">

@@ -20,7 +20,7 @@ export default function WatchlistButton({ anime, compact = false }: { anime: Ani
       onClick={() => setSaved(toggleWatchlist(anime))}
       className={`w-full rounded-lg font-semibold transition ${
         compact ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm"
-      } ${saved ? "bg-zinc-700 text-white hover:bg-zinc-600" : "bg-violet-600 text-white hover:bg-violet-500"}`}
+      } ${saved ? "bg-[#191d30] text-white hover:bg-zinc-600" : "bg-[#8b5cf6] text-white hover:bg-[#7c3aed]"}`}
     >
       {saved ? "✓ In Watchlist" : "+ Add to Watchlist"}
     </button>
