@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useLibrary } from "@/lib/library";
+import { useNotifications } from "@/lib/notifications";
 import { isSupabaseConfigured } from "@/lib/supabase";
 
 export default function Navbar() {
@@ -12,6 +13,7 @@ export default function Navbar() {
   const [query, setQuery] = useState("");
   const { items } = useLibrary();
   const count = items.length;
+  const { unread } = useNotifications();
   const { user } = useAuth();
 
   return (
@@ -54,6 +56,11 @@ export default function Navbar() {
         <div className="hidden items-center gap-3 text-sm md:flex">
           <Link href="/notifications" className="relative text-[#94a3b8] hover:text-white" title="Notifications">
             🔔
+            {unread > 0 && (
+              <span className="absolute -right-2 -top-1.5 rounded-full bg-[#8b5cf6] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                {unread}
+              </span>
+            )}
           </Link>
           <Link href="/profile" className="rounded-full border border-[#25283a] bg-[#111321] px-3 py-1.5 text-[#f8fafc] hover:border-[#8b5cf6]" title={user ? `Signed in as ${user.email}` : "Profile — sign in"}>
             {user ? (user.email?.[0]?.toUpperCase() ?? "P") : "Profile"}

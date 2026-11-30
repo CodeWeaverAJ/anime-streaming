@@ -228,6 +228,12 @@ if (typeof window !== "undefined" && supabase) {
 
 // --- React hooks ---
 
+// Synchronous read of whatever the store currently holds (empty until
+// ensureLibraryLoaded() resolves). Used by the notifications refresh.
+export function getLibrarySnapshot(): LibraryItem[] {
+  return cached ?? [];
+}
+
 export function useLibrary(): {
   items: LibraryItem[];
   loading: boolean;
