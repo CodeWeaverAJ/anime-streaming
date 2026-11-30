@@ -12,7 +12,7 @@ import {
   type Anime,
   type AnimeGenre,
   type ExploreFilters,
-} from "@/lib/jikan";
+} from "@/lib/api-client";
 
 const TYPES = ["TV", "Movie", "OVA", "ONA", "Special"];
 const STATUSES = ["Airing", "Finished", "Upcoming"];

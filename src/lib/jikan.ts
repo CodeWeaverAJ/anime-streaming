@@ -1,13 +1,16 @@
 // Jikan API (https://api.jikan.moe/v4) — free, public, no key needed.
-// IMPORTANT: all fetching happens in CLIENT components ("use client").
-// The build/VM egress cannot reliably reach api.jikan.moe from curl/server,
-// but a real browser can. Every fetch below has a mock-data fallback so the
-// page never breaks if the API is down or rate-limited (429).
-// Fallback order (added 30 Nov 2026, after Jikan failed from the user's
-// phone in Brave): Jikan first, then AniList GraphQL (no key), then the
-// session cache of anime already seen in a list, then the built-in mock
-// anime. fromMock is true ONLY when the mock is used — AniList success
-// means live data, so no sample-data warning is shown.
+// SERVER-SIDE ONLY now (30 Nov 2026): this module is called from the
+// /api/anime/* Route Handlers, never from the browser. The browser calls
+// our own /api/anime/* routes (see src/lib/api-client.ts) because Jikan
+// and AniList are intermittently unreachable directly from the user's
+// phone/network — the server fetches them instead, with route caching.
+// Every fetch below has a mock-data fallback so the page never breaks if
+// the API is down or rate-limited (429).
+// Fallback order: Jikan first, then AniList GraphQL (no key), then the
+// session cache of anime already seen in a list (client-side, in
+// getAnimeById via api-client.ts), then the built-in mock anime.
+// fromMock is true ONLY when the mock is used — AniList success means
+// live data, so no sample-data warning is shown.
 
 import {
   anilistByMalId,

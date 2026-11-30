@@ -4,7 +4,7 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import AnimeCard from "@/components/AnimeCard";
 import WatchlistButton from "@/components/WatchlistButton";
-import { getAnimeById, getTopAnime, type Anime } from "@/lib/jikan";
+import { getAnimeById, getTopAnime, type Anime } from "@/lib/api-client";
 import { recommendSimilar } from "@/lib/recommendations";
 
 export default function AnimeDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -88,7 +88,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
           </div>
           {fromMock && (
             <p className="mt-4 max-w-xl rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
-              Showing sample data — Jikan and AniList were both unreachable.
+              Showing sample data — Jikan and AniList were both unreachable from our server.
             </p>
           )}
         </div>

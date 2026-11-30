@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AnimeCard from "@/components/AnimeCard";
-import { getAnimeById, getTopAnime, type Anime } from "@/lib/jikan";
+import { getAnimeById, getTopAnime, type Anime } from "@/lib/api-client";
 import { getWatchlist } from "@/lib/watchlist";
 import { recommendSimilar } from "@/lib/recommendations";
 

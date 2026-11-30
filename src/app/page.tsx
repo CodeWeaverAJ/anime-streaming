@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import AnimeCard from "@/components/AnimeCard";
-import { getAnimeById, getSeasonNow, getTopAnime, getTopFiltered, getUpcoming, type Anime } from "@/lib/jikan";
+import { getAnimeById, getSeasonNow, getTopAnime, getTopFiltered, getUpcoming, type Anime } from "@/lib/api-client";
 import { getWatchlist, type WatchlistItem } from "@/lib/watchlist";
 import { recommendSimilar } from "@/lib/recommendations";
 
@@ -154,7 +154,7 @@ export default function Home() {
 
       {fromMock && (
         <p className="mt-4 rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
-          Both Jikan and AniList were unreachable from this browser right now — showing
+          Both Jikan and AniList were unreachable from our server right now — showing
           built-in sample data. The page still works; retry later for live data.
         </p>
       )}

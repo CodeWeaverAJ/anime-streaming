@@ -1,6 +1,8 @@
 // AniList GraphQL (https://graphql.anilist.co) — free, public, no key needed.
-// Fallback data source when Jikan is unreachable from the user's browser
-// (rate-limited / blocked on some networks, reported 30 Nov 2026).
+// SERVER-SIDE ONLY now (30 Nov 2026): called from the /api/anime/* Route
+// Handlers via src/lib/jikan.ts, never from the browser (see jikan.ts
+// header for why). Fallback data source when Jikan is unreachable from the
+// server (rate-limited / blocked on some networks, reported 30 Nov 2026).
 // Metadata and posters only, same as Jikan — no video, no scraping.
 // AniList ids differ from MAL ids: when AniList returns no idMal we use a
 // synthetic mal_id (1_000_000 + AniList id) so the existing Anime type,

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AnimeCard from "@/components/AnimeCard";
-import { getTopFiltered, getUpcoming, type Anime } from "@/lib/jikan";
+import { getTopFiltered, getUpcoming, type Anime } from "@/lib/api-client";
 
 // Phase 1 Schedule: real currently-airing + upcoming lists from Jikan.
 // Countdown timers and notifications are a later phase — shown as coming soon.

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AnimeCard from "@/components/AnimeCard";
-import { getTopFiltered, type Anime } from "@/lib/jikan";
+import { getTopFiltered, type Anime } from "@/lib/api-client";
 
 // Phase 1 Movies: top anime movies from Jikan — real data, no new backend.
 export default function MoviesPage() {

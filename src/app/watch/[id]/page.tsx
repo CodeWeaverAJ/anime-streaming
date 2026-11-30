@@ -5,7 +5,7 @@ import { use, useEffect, useState } from "react";
 import HlsPlayer from "@/components/HlsPlayer";
 import WatchlistButton from "@/components/WatchlistButton";
 import { DEMO_STREAMS } from "@/lib/demo-streams";
-import { getAnimeById, type Anime } from "@/lib/jikan";
+import { getAnimeById, type Anime } from "@/lib/api-client";
 
 export default function WatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
