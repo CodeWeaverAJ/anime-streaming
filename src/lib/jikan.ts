@@ -683,32 +683,40 @@ export async function getAiringSchedule(days = 7): Promise<ScheduleResult> {
     throw new Error("AniList schedule empty");
   } catch {
     // Jikan fallback: /schedules lists this week's broadcasts per weekday.
+    // All seven weekday calls run in parallel (one slow upstream must not
+    // cost 7 x 8s of timeouts); one weekday failing never kills the rest.
     try {
       const seen = new Map<number, ScheduleEntry>();
-      for (const day of WEEKDAYS) {
-        try {
-          const json = await fetchJson<{
-            data: (Anime & {
-              broadcast?: { day?: string | null; time?: string | null; timezone?: string | null };
-            })[];
-          }>(`${BASE}/schedules?filter=${day}&sfw=true&limit=25`);
-          for (const a of json.data ?? []) {
-            const at = nextJstBroadcast(a.broadcast?.day ?? day, a.broadcast?.time ?? "");
-            if (at == null || at > toSec) continue;
-            if (seen.has(a.mal_id)) continue;
-            seen.set(a.mal_id, {
-              mal_id: a.mal_id,
-              title: a.title,
-              title_english: a.title_english,
-              image_url: a.images.jpg.image_url,
-              episode: null,
-              airingAt: at,
-              score: a.score,
-              status: a.status,
-            });
+      const perDay = await Promise.all(
+        WEEKDAYS.map(async (day) => {
+          try {
+            const json = await fetchJson<{
+              data: (Anime & {
+                broadcast?: { day?: string | null; time?: string | null; timezone?: string | null };
+              })[];
+            }>(`${BASE}/schedules?filter=${day}&sfw=true&limit=25`);
+            return json.data ?? [];
+          } catch {
+            return [];
           }
-        } catch {
-          // One weekday failing must not kill the whole schedule.
+        }),
+      );
+      for (const [i, list] of perDay.entries()) {
+        const day = WEEKDAYS[i];
+        for (const a of list) {
+          const at = nextJstBroadcast(a.broadcast?.day ?? day, a.broadcast?.time ?? "");
+          if (at == null || at > toSec) continue;
+          if (seen.has(a.mal_id)) continue;
+          seen.set(a.mal_id, {
+            mal_id: a.mal_id,
+            title: a.title,
+            title_english: a.title_english,
+            image_url: a.images.jpg.image_url,
+            episode: null,
+            airingAt: at,
+            score: a.score,
+            status: a.status,
+          });
         }
       }
       const data = [...seen.values()].sort((a, b) => a.airingAt - b.airingAt);

@@ -207,7 +207,7 @@ export default function Home() {
           <Row id="latest" title="Latest Episodes" subtitle="Currently airing — new episodes as they are listed" items={airing} href="/schedule" />
           <Row id="season" title="Popular This Season" subtitle="What everyone is watching this season" items={season} href="/browse" />
           <Row id="top-rated" title="Top Rated" subtitle="Highest-scored anime of all time" items={[...top].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 12)} href="/browse" />
-          <Row id="recommended" title="Recommended For You" subtitle={watchlist.length ? "Based on your library — genre similarity, AI stub" : "Based on top-rated anime — add to your library for personal picks"} items={recommended} href="/ai" />
+          <Row id="recommended" title="Recommended For You" subtitle={watchlist.length ? "Based on your library — weighted similarity" : "Based on top-rated anime — add to your library for personal picks"} items={recommended} href="/ai" />
           <Row id="movies" title="Movies / Specials" subtitle="Anime movies and specials" items={movies} href="/movies" />
           <Row id="upcoming" title="Upcoming" subtitle="Coming soon — next season and beyond" items={upcoming} href="/schedule" />
         </>

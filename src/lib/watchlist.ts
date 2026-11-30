@@ -1,8 +1,8 @@
-// Watchlist — localStorage-backed for now.
-// When Supabase keys are added (see src/lib/supabase.ts), swap the
-// read/write here for a `watchlist` table (user_id, mal_id, title, image_url).
-// The UI (WatchlistButton / /watchlist) already talks only to this module,
-// so the swap is one file.
+// Watchlist — legacy localStorage list, kept for backwards compatibility.
+// The real library lives in src/lib/library.ts (Supabase user_library
+// table when signed in, localStorage "anime-library-v2" when signed out),
+// which keeps this key in sync on local writes. New code should use
+// src/lib/library.ts, not this module.
 
 import type { Anime } from "./jikan";
 

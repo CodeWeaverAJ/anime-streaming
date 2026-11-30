@@ -233,7 +233,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
       {similar.length > 0 && (
         <section className="mt-12">
           <h2 className="mb-1 text-2xl font-bold text-white">More like this</h2>
-          <p className="mb-4 text-xs text-[#94a3b8]">AI stub: ranked by shared genres, then score. No API key needed.</p>
+          <p className="mb-4 text-xs text-[#94a3b8]">Ranked by shared genres, themes, studio, score and era. No API key needed.</p>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
             {similar.map((a, i) => (
               <AnimeCard key={a.mal_id} anime={a} index={i} />

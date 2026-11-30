@@ -1,11 +1,11 @@
-// Supabase stub — LEARNING PROJECT ONLY.
-// No real project is created here and no real keys are committed.
-// To wire it up later:
-//   1. Create a free project at https://supabase.com/dashboard
-//   2. Copy .env.example to .env.local and fill in your URL + anon key
-//   3. Restart `npm run dev`
-// Until then `supabase` is null and the watchlist stays in localStorage
-// (see src/lib/watchlist.ts). The app never breaks without keys.
+// Supabase client — browser side.
+// Created only when NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_ANON_KEY
+// are set (see .env.example). Used for Auth and for the DB-backed library
+// (src/lib/library.ts, tables in supabase/user-library.sql). When the keys
+// are missing `supabase` is null and the library falls back to localStorage
+// (see src/lib/library.ts) — the app never breaks without keys.
+// The service-role key is SERVER ONLY (src/lib/supabase-cache.ts) and is
+// never used here.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
