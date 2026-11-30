@@ -185,9 +185,10 @@ async function fetchAniList<T>(query: string, variables: Record<string, unknown>
 }
 
 const PAGE_QUERY = `
-  query ($page: Int, $perPage: Int, $sort: [MediaSort], $status: MediaStatus, $format: MediaFormat, $season: MediaSeason, $seasonYear: Int, $search: String, $genre: String) {
+  query ($page: Int, $perPage: Int, $sort: [MediaSort], $status: MediaStatus, $format: MediaFormat, $season: MediaSeason, $seasonYear: Int, $search: String, $genre: String, $genre_in: [String], $averageScore_greater: Int, $startDate_greater: FuzzyDateInt, $startDate_lesser: FuzzyDateInt) {
     Page(page: $page, perPage: $perPage) {
-      media(sort: $sort, status: $status, format: $format, season: $season, seasonYear: $seasonYear, search: $search, genre: $genre, type: ANIME) {
+      pageInfo { hasNextPage total }
+      media(sort: $sort, status: $status, format: $format, season: $season, seasonYear: $seasonYear, search: $search, genre: $genre, genre_in: $genre_in, averageScore_greater: $averageScore_greater, startDate_greater: $startDate_greater, startDate_lesser: $startDate_lesser, type: ANIME) {
         ${MEDIA_FIELDS}
       }
     }
@@ -202,11 +203,28 @@ export interface AniListPageOptions {
   seasonYear?: number;
   search?: string;
   genre?: string;
+  genres?: string[];
+  minScore?: number;
+  startDateGreater?: number;
+  startDateLesser?: number;
 }
 
-export async function anilistPage(limit = 12, opts: AniListPageOptions = {}): Promise<Anime[]> {
-  const data = await fetchAniList<{ Page: { media: AniListMedia[] } }>(PAGE_QUERY, {
-    page: 1,
+export interface AniListPagedResult {
+  data: Anime[];
+  hasNextPage: boolean;
+  total: number | null;
+}
+
+/** Paginated AniList list, with pageInfo — used by Explore pagination. */
+export async function anilistPagePaged(
+  limit = 12,
+  page = 1,
+  opts: AniListPageOptions = {},
+): Promise<AniListPagedResult> {
+  const data = await fetchAniList<{
+    Page: { pageInfo?: { hasNextPage?: boolean; total?: number | null }; media: AniListMedia[] };
+  }>(PAGE_QUERY, {
+    page,
     perPage: limit,
     sort: opts.sort ?? ["SCORE_DESC"],
     status: opts.status ?? null,
@@ -215,10 +233,59 @@ export async function anilistPage(limit = 12, opts: AniListPageOptions = {}): Pr
     seasonYear: opts.seasonYear ?? null,
     search: opts.search ?? null,
     genre: opts.genre ?? null,
+    genre_in: opts.genres?.length ? opts.genres : null,
+    averageScore_greater: opts.minScore != null ? Math.round(opts.minScore * 10) : null,
+    startDate_greater: opts.startDateGreater ?? null,
+    startDate_lesser: opts.startDateLesser ?? null,
   });
   const mapped = (data.Page.media ?? []).map(mapAniListMedia);
   rememberAnimeList(mapped);
-  return mapped;
+  return {
+    data: mapped,
+    hasNextPage: data.Page.pageInfo?.hasNextPage ?? mapped.length >= limit,
+    total: data.Page.pageInfo?.total ?? null,
+  };
+}
+
+export async function anilistPage(limit = 12, opts: AniListPageOptions = {}): Promise<Anime[]> {
+  return (await anilistPagePaged(limit, 1, opts)).data;
+}
+
+/** Studio filter — AniList has no studio argument on the Page media list,
+ * so it is done through the Studio type's own media connection. This is
+ * server-side, not a client-side filter of the loaded page. Returns null
+ * when no studio matches the name. */
+const STUDIO_MEDIA_QUERY = `
+  query ($search: String, $page: Int, $perPage: Int) {
+    Studio(search: $search) {
+      id
+      name
+      media(sort: [POPULARITY_DESC], page: $page, perPage: $perPage) {
+        pageInfo { hasNextPage total }
+        nodes {
+          ${MEDIA_FIELDS}
+        }
+      }
+    }
+  }
+`;
+
+export async function anilistByStudio(
+  studioName: string,
+  limit = 24,
+  page = 1,
+): Promise<AniListPagedResult | null> {
+  const data = await fetchAniList<{
+    Studio: { id: number; name: string; media?: { pageInfo?: { hasNextPage?: boolean; total?: number | null }; nodes?: AniListMedia[] } | null } | null;
+  }>(STUDIO_MEDIA_QUERY, { search: studioName.trim(), page, perPage: limit });
+  if (!data.Studio?.media) return null;
+  const mapped = (data.Studio.media.nodes ?? []).map(mapAniListMedia);
+  rememberAnimeList(mapped);
+  return {
+    data: mapped,
+    hasNextPage: data.Studio.media.pageInfo?.hasNextPage ?? mapped.length >= limit,
+    total: data.Studio.media.pageInfo?.total ?? null,
+  };
 }
 
 export async function anilistSearch(query: string, genreName?: string, limit = 24): Promise<Anime[]> {

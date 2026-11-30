@@ -11,9 +11,11 @@
 
 import {
   anilistByMalId,
+  anilistByStudio,
   anilistByTitle,
   anilistGenres,
   anilistPage,
+  anilistPagePaged,
   anilistSearch,
   currentSeason,
   anilistGenreName,
@@ -199,28 +201,242 @@ export async function getUpcoming(limit = 12): Promise<{ data: Anime[]; fromMock
 }
 
 export async function searchAnime(query: string, genreId?: number): Promise<{ data: Anime[]; fromMock: boolean }> {
+  const r = await searchAnimePaged(
+    { q: query, genreIds: genreId ? [genreId] : undefined },
+    1,
+    24,
+  );
+  return { data: r.data, fromMock: r.fromMock };
+}
+
+/** Autocomplete suggestions for Explore search: top few matches by title.
+ * Jikan first, AniList fallback, mock last — same order as the main search. */
+export async function searchAnimeSuggestions(query: string): Promise<Anime[]> {
   const q = query.trim();
+  if (q.length < 2) return [];
   try {
-    const params = new URLSearchParams({ limit: "24", order_by: "score", sort: "desc" });
-    if (q) params.set("q", q);
-    if (genreId) params.set("genres", String(genreId));
+    const params = new URLSearchParams({ limit: "6", order_by: "score", sort: "desc", q });
     const json = await fetchJson<{ data: Anime[] }>(`${BASE}/anime?${params}`);
     const data = json.data ?? [];
     rememberAnimeList(data);
-    return { data, fromMock: false };
+    return data;
   } catch {
     try {
-      // AniList search takes a genre name, not a Jikan genre id.
-      const genreName = genreId ? anilistGenreName(genreId) : undefined;
-      return { data: await anilistSearch(q, genreName, 24), fromMock: false };
+      return await anilistSearch(q, undefined, 6);
     } catch {
-      const filtered = MOCK_ANIME.filter((a) => {
-        const matchesQ = !q || a.title.toLowerCase().includes(q.toLowerCase()) || (a.title_english ?? "").toLowerCase().includes(q.toLowerCase());
-        const matchesG = !genreId || (a.genres ?? []).some((g) => g.mal_id === genreId);
-        return matchesQ && matchesG;
-      });
-      return { data: filtered, fromMock: true };
+      const lower = q.toLowerCase();
+      return MOCK_ANIME.filter(
+        (a) =>
+          a.title.toLowerCase().includes(lower) ||
+          (a.title_english ?? "").toLowerCase().includes(lower),
+      ).slice(0, 6);
     }
+  }
+}
+
+// --- Explore (Phase 2, Step 1): paginated, fully filtered search ---
+
+export interface ExploreFilters {
+  q?: string;
+  genreIds?: number[];
+  year?: number;
+  season?: string; // winter | spring | summer | fall
+  type?: string; // TV | Movie | OVA | ONA | Special
+  status?: string; // Airing | Finished | Upcoming
+  minScore?: number; // 0–10
+  sort?: string; // score | popularity | newest | title
+  studio?: string;
+}
+
+export interface ExploreResult {
+  data: Anime[];
+  fromMock: boolean;
+  hasNextPage: boolean;
+  total: number | null;
+}
+
+const SEASON_MONTHS: Record<string, [number, number, number, number]> = {
+  winter: [1, 1, 3, 31],
+  spring: [4, 1, 6, 30],
+  summer: [7, 1, 9, 30],
+  fall: [10, 1, 12, 31],
+};
+
+function fuzzyDate(year: number, month: number, day: number): number {
+  return year * 10000 + month * 100 + day;
+}
+
+function seasonDateRange(season: string, year: number): { start: string; end: string } {
+  const [sm, sd, em, ed] = SEASON_MONTHS[season] ?? SEASON_MONTHS.winter;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    start: `${year}-${pad(sm)}-${pad(sd)}`,
+    end: `${year}-${pad(em)}-${pad(ed)}`,
+  };
+}
+
+function sortForJikan(sort?: string): { order_by: string; sort: string } {
+  switch (sort) {
+    case "popularity":
+      return { order_by: "members", sort: "desc" };
+    case "newest":
+      return { order_by: "start_date", sort: "desc" };
+    case "title":
+      return { order_by: "title", sort: "asc" };
+    default:
+      return { order_by: "score", sort: "desc" };
+  }
+}
+
+function sortForAniList(sort?: string): string[] {
+  switch (sort) {
+    case "popularity":
+      return ["POPULARITY_DESC"];
+    case "newest":
+      return ["START_DATE_DESC"];
+    case "title":
+      return ["TITLE_ROMAJI"];
+    default:
+      return ["SCORE_DESC"];
+  }
+}
+
+function statusForJikan(status?: string): string | undefined {
+  if (status === "Airing") return "airing";
+  if (status === "Finished") return "complete";
+  if (status === "Upcoming") return "upcoming";
+  return undefined;
+}
+
+function statusForAniList(status?: string): string | undefined {
+  if (status === "Airing") return "RELEASING";
+  if (status === "Finished") return "FINISHED";
+  if (status === "Upcoming") return "NOT_YET_RELEASED";
+  return undefined;
+}
+
+function typeForAniList(type?: string): string | undefined {
+  if (!type) return undefined;
+  const map: Record<string, string> = {
+    TV: "TV",
+    Movie: "MOVIE",
+    OVA: "OVA",
+    ONA: "ONA",
+    Special: "SPECIAL",
+  };
+  return map[type];
+}
+
+export async function searchAnimePaged(
+  filters: ExploreFilters,
+  page = 1,
+  limit = 24,
+): Promise<ExploreResult> {
+  const q = (filters.q ?? "").trim();
+  const studio = (filters.studio ?? "").trim();
+
+  // Studio: neither Jikan (producers are ids, not names) nor the Page
+  // media list accepts a studio name, so this filter is AniList-only,
+  // through the Studio type's media connection. Honest note is shown
+  // in the Explore UI next to the studio field.
+  if (studio) {
+    try {
+      const r = await anilistByStudio(studio, limit, page);
+      if (r) return { data: r.data, fromMock: false, hasNextPage: r.hasNextPage, total: r.total };
+    } catch {
+      // Fall through to the mock below.
+    }
+    return { data: [], fromMock: true, hasNextPage: false, total: 0 };
+  }
+
+  // Jikan first.
+  try {
+    const params = new URLSearchParams({ limit: String(limit), page: String(page) });
+    if (q) params.set("q", q);
+    if (filters.genreIds?.length) params.set("genres", filters.genreIds.join(","));
+    if (filters.type) params.set("type", filters.type.toLowerCase());
+    const js = statusForJikan(filters.status);
+    if (js) params.set("status", js);
+    const { order_by, sort } = sortForJikan(filters.sort);
+    params.set("order_by", order_by);
+    params.set("sort", sort);
+    if (filters.minScore != null && filters.minScore > 0) params.set("min_score", String(filters.minScore));
+    if (filters.season) {
+      const year = filters.year ?? new Date().getFullYear();
+      const range = seasonDateRange(filters.season, year);
+      params.set("start_date", range.start);
+      params.set("end_date", range.end);
+    } else if (filters.year) {
+      params.set("start_date", `${filters.year}-01-01`);
+      params.set("end_date", `${filters.year}-12-31`);
+    }
+    const json = await fetchJson<{
+      data: Anime[];
+      pagination?: { has_next_page?: boolean };
+    }>(`${BASE}/anime?${params}`);
+    const data = json.data ?? [];
+    rememberAnimeList(data);
+    return {
+      data,
+      fromMock: false,
+      hasNextPage: json.pagination?.has_next_page ?? data.length >= limit,
+      total: null,
+    };
+  } catch {
+    // AniList fallback.
+  }
+
+  try {
+    const genreNames = (filters.genreIds ?? [])
+      .map((id) => anilistGenreName(id))
+      .filter((n): n is string => Boolean(n));
+    let startGreater: number | undefined;
+    let startLesser: number | undefined;
+    if (filters.season) {
+      const year = filters.year ?? new Date().getFullYear();
+      const [sm, sd, em, ed] = SEASON_MONTHS[filters.season] ?? SEASON_MONTHS.winter;
+      startGreater = fuzzyDate(year, sm, sd);
+      startLesser = fuzzyDate(year, em, ed);
+    } else if (filters.year) {
+      startGreater = fuzzyDate(filters.year, 1, 1);
+      startLesser = fuzzyDate(filters.year, 12, 31);
+    }
+    const r = await anilistPagePaged(limit, page, {
+      sort: sortForAniList(filters.sort),
+      status: statusForAniList(filters.status),
+      format: typeForAniList(filters.type),
+      season: filters.season ? filters.season.toUpperCase() : undefined,
+      seasonYear: filters.season ? (filters.year ?? new Date().getFullYear()) : undefined,
+      search: q || undefined,
+      genres: genreNames.length ? genreNames : undefined,
+      minScore: filters.minScore,
+      startDateGreater: startGreater,
+      startDateLesser: startLesser,
+    });
+    return { data: r.data, fromMock: false, hasNextPage: r.hasNextPage, total: r.total };
+  } catch {
+    // Mock fallback: filter the 6 built-in anime client-side and paginate.
+    const lower = q.toLowerCase();
+    let pool = MOCK_ANIME.filter((a) => {
+      if (q && !a.title.toLowerCase().includes(lower) && !(a.title_english ?? "").toLowerCase().includes(lower)) return false;
+      if (filters.genreIds?.length && !(a.genres ?? []).some((g) => filters.genreIds!.includes(g.mal_id))) return false;
+      if (filters.year && a.year !== filters.year) return false;
+      if (filters.type && a.type !== filters.type) return false;
+      if (filters.status && a.status !== filters.status) return false;
+      if (filters.minScore != null && (a.score ?? 0) < filters.minScore) return false;
+      return true;
+    });
+    if (filters.sort === "title") pool = [...pool].sort((a, b) => (a.title_english ?? a.title).localeCompare(b.title_english ?? b.title));
+    else if (filters.sort === "newest") pool = [...pool].sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+    else if (filters.sort === "popularity") pool = [...pool].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+    else pool = [...pool].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    const start = (page - 1) * limit;
+    return {
+      data: pool.slice(start, start + limit),
+      fromMock: true,
+      hasNextPage: start + limit < pool.length,
+      total: pool.length,
+    };
   }
 }
 
