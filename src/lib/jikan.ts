@@ -89,8 +89,15 @@ export const MOCK_ANIME: Anime[] = [
   },
 ];
 
+// 8-second timeout: without it a hanging Jikan request leaves the page stuck
+// on "Loading..." forever and the mock fallback never triggers (reported 30 Nov).
+const FETCH_TIMEOUT_MS = 8000;
+
 async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  const res = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (!res.ok) throw new Error(`Jikan ${res.status}`);
   return res.json() as Promise<T>;
 }
