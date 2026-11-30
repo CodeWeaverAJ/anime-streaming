@@ -11,10 +11,10 @@
 // still remember the cards the user saw, and the detail lookup still falls
 // back to the exact card just tapped if the server returns nothing.
 
-import type { Anime, AnimeGenre, ExploreFilters, ExploreResult, AnimeCharacter, AnimeEpisode, EpisodeResult } from "@/lib/jikan";
+import type { Anime, AnimeGenre, ExploreFilters, ExploreResult, AnimeCharacter, AnimeEpisode, EpisodeResult, ScheduleEntry, ScheduleResult } from "@/lib/jikan";
 import { loadCachedAnime, rememberAnime, rememberAnimeList } from "@/lib/anime-cache";
 
-export type { Anime, AnimeGenre, ExploreFilters, ExploreResult, AnimeCharacter, AnimeEpisode, EpisodeResult };
+export type { Anime, AnimeGenre, ExploreFilters, ExploreResult, AnimeCharacter, AnimeEpisode, EpisodeResult, ScheduleEntry, ScheduleResult };
 
 async function fetchApi<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: "application/json" } });
@@ -120,6 +120,15 @@ export async function getAnimeById(
 export async function getGenres(): Promise<AnimeGenre[]> {
   const r = await fetchApi<{ data: AnimeGenre[] }>("/api/anime/genres");
   return r.data;
+}
+
+// Phase 3 — airing schedule with exact airing times (countdowns).
+export async function getAiringSchedule(days = 7): Promise<ScheduleResult> {
+  try {
+    return await fetchApi<ScheduleResult>(`/api/anime/schedule?days=${days}`);
+  } catch {
+    return { data: [], available: false };
+  }
 }
 
 // Phase 2, Step 2 — detail page extras, via our own /api routes only.

@@ -459,3 +459,75 @@ export function currentSeason(): { season: string; seasonYear: number } {
     month <= 2 ? "WINTER" : month <= 5 ? "SPRING" : month <= 8 ? "SUMMER" : "FALL";
   return { season, seasonYear: now.getFullYear() };
 }
+
+// --- Airing schedule (Phase 3) ---
+// AniList AiringSchedule gives exact airing timestamps (airingAt, unix
+// seconds) — the only source here with real countdown data. Jikan's
+// /schedules gives broadcast weekday + JST time, which we convert to the
+// next occurrence below as the fallback.
+
+export interface AniListAiringEntry {
+  mal_id: number;
+  title: string;
+  title_english?: string | null;
+  image_url: string;
+  episode: number;
+  airingAt: number; // unix seconds (UTC)
+  score?: number | null;
+  status?: string | null;
+}
+
+const AIRING_SCHEDULE_QUERY = `
+  query ($page: Int, $perPage: Int, $airingAt_greater: Int, $airingAt_lesser: Int) {
+    Page(page: $page, perPage: $perPage) {
+      pageInfo { hasNextPage }
+      airingSchedules(airingAt_greater: $airingAt_greater, airingAt_lesser: $airingAt_lesser, sort: TIME) {
+        episode
+        airingAt
+        media {
+          id idMal
+          title { romaji english }
+          coverImage { large }
+          averageScore episodes status
+        }
+      }
+    }
+  }
+`;
+
+export async function anilistAiringSchedule(
+  fromUnix: number,
+  toUnix: number,
+  limit = 50,
+): Promise<AniListAiringEntry[]> {
+  const data = await fetchAniList<{
+    Page: {
+      pageInfo?: { hasNextPage?: boolean };
+      airingSchedules: {
+        episode: number;
+        airingAt: number;
+        media: AniListMedia;
+      }[];
+    };
+  }>(AIRING_SCHEDULE_QUERY, {
+    page: 1,
+    perPage: limit,
+    airingAt_greater: fromUnix,
+    airingAt_lesser: toUnix,
+  });
+  return (data.Page.airingSchedules ?? [])
+    .filter((s) => s?.media)
+    .map((s) => {
+      const m = mapAniListMedia(s.media);
+      return {
+        mal_id: m.mal_id,
+        title: m.title,
+        title_english: m.title_english,
+        image_url: m.images.jpg.image_url,
+        episode: s.episode,
+        airingAt: s.airingAt,
+        score: m.score,
+        status: m.status,
+      };
+    });
+}

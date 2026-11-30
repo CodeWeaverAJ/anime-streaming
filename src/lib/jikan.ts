@@ -13,6 +13,7 @@
 // live data, so no sample-data warning is shown.
 
 import {
+  anilistAiringSchedule,
   anilistByMalId,
   anilistCharacters,
   anilistByStudio,
@@ -621,6 +622,100 @@ export async function getAnimeEpisodes(
     };
   } catch {
     return { data: [], hasNextPage: false, lastPage: page, available: false };
+  }
+}
+
+// --- Airing schedule, Phase 3 ---
+// AniList first (exact airing timestamps -> real countdowns), Jikan
+// /schedules fallback (broadcast weekday + JST time -> next occurrence),
+// and no fake data last: if both fail, available is false and the page
+// says so instead of inventing air times.
+
+export interface ScheduleEntry {
+  mal_id: number;
+  title: string;
+  title_english?: string | null;
+  image_url: string;
+  episode?: number | null;
+  airingAt: number; // unix seconds (UTC)
+  score?: number | null;
+  status?: string | null;
+}
+
+export interface ScheduleResult {
+  data: ScheduleEntry[];
+  available: boolean; // false when neither source could give real times
+}
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/** Next occurrence of a JST weekday + "HH:MM" broadcast time, as unix seconds. */
+function nextJstBroadcast(dayName: string, time: string): number | null {
+  const targetDay = WEEKDAYS.indexOf((dayName ?? "").toLowerCase());
+  if (targetDay < 0) return null;
+  const m = /^(\d{1,2}):(\d{2})/.exec(time ?? "");
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  // JST is UTC+9, no daylight saving. Build the candidate in JST, then
+  // convert to UTC by subtracting 9h.
+  const nowUtc = Date.now();
+  const nowJst = new Date(nowUtc + 9 * 3600_000);
+  const cand = new Date(
+    Date.UTC(nowJst.getUTCFullYear(), nowJst.getUTCMonth(), nowJst.getUTCDate(), hh, mm) - 9 * 3600_000,
+  );
+  let deltaDays = (targetDay - nowJst.getUTCDay() + 7) % 7;
+  if (deltaDays === 0 && cand.getTime() <= nowUtc) deltaDays = 7;
+  return Math.floor((cand.getTime() + deltaDays * 86400_000) / 1000);
+}
+
+export async function getAiringSchedule(days = 7): Promise<ScheduleResult> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const toSec = nowSec + days * 86400;
+  try {
+    const entries = await anilistAiringSchedule(nowSec - 3600, toSec, 50);
+    if (entries.length) {
+      return {
+        data: entries.sort((a, b) => a.airingAt - b.airingAt),
+        available: true,
+      };
+    }
+    throw new Error("AniList schedule empty");
+  } catch {
+    // Jikan fallback: /schedules lists this week's broadcasts per weekday.
+    try {
+      const seen = new Map<number, ScheduleEntry>();
+      for (const day of WEEKDAYS) {
+        try {
+          const json = await fetchJson<{
+            data: (Anime & {
+              broadcast?: { day?: string | null; time?: string | null; timezone?: string | null };
+            })[];
+          }>(`${BASE}/schedules?filter=${day}&sfw=true&limit=25`);
+          for (const a of json.data ?? []) {
+            const at = nextJstBroadcast(a.broadcast?.day ?? day, a.broadcast?.time ?? "");
+            if (at == null || at > toSec) continue;
+            if (seen.has(a.mal_id)) continue;
+            seen.set(a.mal_id, {
+              mal_id: a.mal_id,
+              title: a.title,
+              title_english: a.title_english,
+              image_url: a.images.jpg.image_url,
+              episode: null,
+              airingAt: at,
+              score: a.score,
+              status: a.status,
+            });
+          }
+        } catch {
+          // One weekday failing must not kill the whole schedule.
+        }
+      }
+      const data = [...seen.values()].sort((a, b) => a.airingAt - b.airingAt);
+      return { data, available: data.length > 0 };
+    } catch {
+      return { data: [], available: false };
+    }
   }
 }
 
