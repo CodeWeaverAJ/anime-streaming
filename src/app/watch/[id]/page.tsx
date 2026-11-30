@@ -95,7 +95,7 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
         </h2>
         {!episodesAvailable ? (
           <p className="mt-2 text-sm text-[#94a3b8]">
-            The episode list is unavailable right now (Jikan is unreachable from the server).
+            The episode list is unavailable right now — no episode data could be loaded for this title.
             You can still play the demo stream above.
           </p>
         ) : episodes.length === 0 ? (

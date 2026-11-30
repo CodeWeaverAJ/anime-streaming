@@ -50,7 +50,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
       setEpAvailable(eps.available);
       setEpPage(1);
       setEpHasNext(eps.hasNextPage);
-      setFromMock(detail.fromMock || top.fromMock);
+      setFromMock(detail.fromMock);
       setLoading(false);
     })();
     return () => {
@@ -63,7 +63,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="text-2xl font-bold text-white">Anime not found</h1>
-        <p className="mt-2 text-[#94a3b8]">Jikan and AniList may both be down, or this ID does not exist.</p>
+        <p className="mt-2 text-[#94a3b8]">The live catalogues may all be down, or this ID does not exist.</p>
         <div className="mt-6 flex justify-center gap-3">
           <button
             onClick={() => setRetry((r) => r + 1)}
@@ -110,7 +110,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
           <LibraryControls malId={anime.mal_id} />
           {fromMock && (
             <p className="mt-4 max-w-xl rounded-lg border border-amber-900 bg-amber-950 px-3 py-2 text-xs text-amber-200">
-              Showing sample data — Jikan and AniList were both unreachable from our server.
+              Showing sample data — live data could not be loaded from Jikan, AniList or Kitsu.
             </p>
           )}
         </div>
@@ -187,7 +187,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<{ id: stri
         {!epAvailable ? (
           <p className="text-sm text-[#94a3b8]">
             Episode titles are not available for this anime right now — Jikan is the only source
-            for episode titles, and it did not answer. The episode count above is from the detail data.
+            for episode titles, and it did not answer.
           </p>
         ) : episodes.length === 0 ? (
           <p className="text-sm text-[#94a3b8]">No episodes listed yet for this anime.</p>

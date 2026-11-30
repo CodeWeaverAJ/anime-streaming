@@ -12,8 +12,11 @@
 // (no key), then Kitsu (no key, the reliable one when the other two are
 // blocked), then the session cache of anime already seen in a list
 // (client-side, in getAnimeById via api-client.ts), then the built-in
-// mock anime. fromMock is true ONLY when the mock is used — AniList or
-// Kitsu success means live data, so no sample-data warning is shown.
+// mock anime. The order is a PREFERENCE, not a wait: the sources race
+// in parallel (see raceFirst), so a dead source never costs its full
+// 8s timeout before the next one is tried. fromMock is true ONLY when
+// the mock is used — AniList or Kitsu success means live data, so no
+// sample-data warning is shown.
 // BROWSER FALLBACK order (api-client.ts only, via { anilistFirst: true }):
 // AniList first, then Kitsu, then Jikan. AniList is the one proven
 // reachable from real user browsers in India, Kitsu is the reliable
@@ -185,10 +188,75 @@ export interface SourceOptions {
 }
 
 /**
- * Try the live sources in order; fall back to the mock only when all
- * fail. Each attempt is a thunk, so a later source is only called if
- * the earlier ones throw — with anilistFirst, a fast AniList answer
- * means Jikan (and its 8s timeout) is never touched. Server order is
+ * Race live sources in PARALLEL instead of one after another (1 Dec 2026).
+ * The old sequential chain waited out Jikan's 8s timeout, then AniList's
+ * 8s timeout, before Kitsu was even tried — first load took ~16-30s and
+ * AJ reported "nothing working, takes so much time to load any section".
+ * Here the attempts are launched staggered: the highest-priority source
+ * starts at once, the next one starts after RACE_HEAD_START_MS unless
+ * the first already answered, and a fast failure launches the next one
+ * immediately. The first non-null answer wins; null only when every
+ * attempt failed or answered "nothing". A dead source therefore never
+ * blocks the rest: with Jikan and AniList dead and Kitsu answering in
+ * ~1-2s, a list resolves in ~3-5s. In-flight attempts keep running in
+ * the background (bounded by their own 8s timeouts) but their results
+ * are ignored once a winner is picked.
+ */
+const RACE_HEAD_START_MS = 1200;
+
+async function raceFirst<T>(
+  attempts: Array<() => Promise<T | null>>,
+  headStartMs = RACE_HEAD_START_MS,
+): Promise<T | null> {
+  if (!attempts.length) return null;
+  return new Promise<T | null>((resolve) => {
+    let done = false;
+    let next = 0; // next attempt not yet launched
+    let inFlight = 0;
+
+    const finish = (value: T | null) => {
+      if (!done) {
+        done = true;
+        resolve(value);
+      }
+    };
+
+    const launch = () => {
+      if (done || next >= attempts.length) return;
+      const fn = attempts[next++];
+      inFlight++;
+      fn().then(
+        (value) => {
+          inFlight--;
+          if (value !== null) finish(value);
+          else if (inFlight === 0 && next >= attempts.length) finish(null);
+          else if (!done) launch(); // answered "nothing" — try the next source now
+        },
+        () => {
+          inFlight--;
+          if (inFlight === 0 && next >= attempts.length) finish(null);
+          else if (!done) launch(); // failed fast — try the next source now
+        },
+      );
+      // Stagger: start the next attempt after the head start even if the
+      // current one is still pending, so a slow source never blocks the rest.
+      if (next < attempts.length) {
+        setTimeout(() => {
+          if (!done && inFlight > 0) launch();
+        }, headStartMs);
+      }
+    };
+
+    launch();
+  });
+}
+
+/**
+ * Try the live sources RACING in parallel, with the preference order
+ * kept as launch priority (higher-priority sources get a short head
+ * start); fall back to the mock only when all fail. Each attempt is a
+ * thunk returning null on "no answer", so a later source is only
+ * waited on while the earlier ones have not answered. Server order is
  * Jikan -> AniList -> Kitsu; browser order (anilistFirst) is AniList ->
  * Kitsu -> Jikan, because Kitsu is the reliable one when AniList is
  * also blocked, while Jikan from a browser is slow.
@@ -200,17 +268,22 @@ async function withSources<T>(
   anilistFirst = false,
   kitsu?: () => Promise<T>,
 ): Promise<T> {
-  const attempts = anilistFirst
+  const ordered = anilistFirst
     ? [anilist, ...(kitsu ? [kitsu] : []), jikan]
     : [jikan, anilist, ...(kitsu ? [kitsu] : [])];
-  for (const fn of attempts) {
-    try {
-      return await fn();
-    } catch {
-      // Try the next source.
-    }
-  }
-  return mock();
+  const won = await raceFirst(
+    ordered.map(
+      (fn) =>
+        async (): Promise<T | null> => {
+          try {
+            return await fn();
+          } catch {
+            return null;
+          }
+        },
+    ),
+  );
+  return won ?? mock();
 }
 
 export async function getTopAnime(
@@ -568,13 +641,22 @@ export async function searchAnimePaged(
   const attempts = opts?.anilistFirst
     ? [tryAniList, tryKitsu, tryJikan]
     : [tryJikan, tryAniList, tryKitsu];
-  for (const fn of attempts) {
-    try {
-      return await fn();
-    } catch {
-      // Try the next source.
-    }
-  }
+  // Race the sources in parallel (preference order = launch priority):
+  // a dead source must not cost its full 8s timeout before the next one
+  // is even tried — see raceFirst in this file.
+  const raced = await raceFirst(
+    attempts.map(
+      (fn) =>
+        async (): Promise<ExploreResult | null> => {
+          try {
+            return await fn();
+          } catch {
+            return null;
+          }
+        },
+    ),
+  );
+  if (raced) return raced;
 
   // Mock fallback: filter the 6 built-in anime client-side and paginate.
   {
@@ -606,10 +688,11 @@ export async function getAnimeById(
   id: string,
   opts?: SourceOptions,
 ): Promise<{ data: Anime | null; fromMock: boolean }> {
-  // Order: Jikan -> AniList by id -> Kitsu by id (Kitsu ids only) ->
-  // session cache of a card the user already saw -> AniList by that
-  // cached title -> mock. The browser fallback ({ anilistFirst: true })
-  // swaps the first two: AniList -> Kitsu -> Jikan. Kitsu synthetic ids
+  // Sources race in parallel, preference order = launch priority:
+  // Jikan -> AniList by id -> Kitsu by id (Kitsu ids only) -> session
+  // cache of a card the user already saw -> AniList by that cached
+  // title -> mock. The browser fallback ({ anilistFirst: true }) swaps
+  // the first two: AniList -> Kitsu -> Jikan. Kitsu synthetic ids
   // (2,000,000+) go to Kitsu ONLY: sending one to AniList would make it
   // query its own id (num - 1,000,000) and could return a DIFFERENT
   // anime's data, and Jikan would just 404 on it. The cache step is
@@ -659,10 +742,11 @@ export async function getAnimeById(
     : opts?.anilistFirst
       ? [tryAnilist, tryJikan]
       : [tryJikan, tryAnilist];
-  for (const fn of attempts) {
-    const found = await fn();
-    if (found) return { data: found, fromMock: false };
-  }
+  // Race in parallel (preference order = launch priority): each attempt
+  // returns null on "no answer", so the first real anime wins and a dead
+  // source never costs its full 8s timeout before the next one is tried.
+  const raced = await raceFirst(attempts);
+  if (raced) return { data: raced, fromMock: false };
   const cached = loadCachedAnime(id);
   if (cached) {
     // The card the user just tapped: try to refresh it by title, but
@@ -754,15 +838,33 @@ export async function getAnimeEpisodes(
   id: string,
   page = 1,
 ): Promise<EpisodeResult> {
-  // Jikan only: AniList has no per-episode titles, so there is no
-  // AniList fallback for episode titles. If Jikan fails (e.g. a
-  // synthetic AniList-only id, or an upstream outage), available is
-  // false and the detail page says so honestly instead of inventing
-  // episode titles. Kitsu ids (2,000,000+) are short-circuited: Jikan
-  // would only 404 on them, and Kitsu has no episode titles either.
+  // Jikan only for episode TITLES: AniList has no per-episode titles.
+  // Kitsu ids (2,000,000+) are different: Kitsu has no episode titles
+  // either, but it DOES give the episode count — so synthesise a plain
+  // numbered list (Episode 1..N, no invented titles or air dates) instead
+  // of a dead "unavailable" note, so the Episodes section and the watch
+  // page have tappable episodes. The detail/watch pages render
+  // `Episode N` for title-less entries.
   const num = Number(id);
   if (Number.isFinite(num) && num >= KITSU_OFFSET) {
-    return { data: [], hasNextPage: false, lastPage: page, available: false };
+    const anime = await kitsuById(id).catch(() => null);
+    const total = anime?.episodes ?? null;
+    if (total == null || !Number.isFinite(total) || total <= 0) {
+      return { data: [], hasNextPage: false, lastPage: page, available: false };
+    }
+    const PAGE_SIZE = 100; // same page size Jikan uses
+    const start = (page - 1) * PAGE_SIZE + 1;
+    const end = Math.min(total, page * PAGE_SIZE);
+    const data: AnimeEpisode[] = [];
+    for (let ep = start; ep <= end; ep++) {
+      data.push({ episode: ep, title: null, aired: null });
+    }
+    return {
+      data,
+      hasNextPage: end < total,
+      lastPage: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+      available: true,
+    };
   }
   try {
     const json = await fetchJson<{
@@ -841,19 +943,22 @@ function nextJstBroadcast(dayName: string, time: string): number | null {
 export async function getAiringSchedule(days = 7): Promise<ScheduleResult> {
   const nowSec = Math.floor(Date.now() / 1000);
   const toSec = nowSec + days * 86400;
-  try {
-    const entries = await anilistAiringSchedule(nowSec - 3600, toSec, 50);
-    if (entries.length) {
+  const tryAnilist = async (): Promise<ScheduleResult | null> => {
+    try {
+      const entries = await anilistAiringSchedule(nowSec - 3600, toSec, 50);
+      if (!entries.length) return null;
       return {
         data: entries.sort((a, b) => a.airingAt - b.airingAt),
         available: true,
       };
+    } catch {
+      return null;
     }
-    throw new Error("AniList schedule empty");
-  } catch {
-    // Jikan fallback: /schedules lists this week's broadcasts per weekday.
-    // All seven weekday calls run in parallel (one slow upstream must not
-    // cost 7 x 8s of timeouts); one weekday failing never kills the rest.
+  };
+  // Jikan fallback: /schedules lists this week's broadcasts per weekday.
+  // All seven weekday calls run in parallel (one slow upstream must not
+  // cost 7 x 8s of timeouts); one weekday failing never kills the rest.
+  const tryJikan = async (): Promise<ScheduleResult | null> => {
     try {
       const seen = new Map<number, ScheduleEntry>();
       const perDay = await Promise.all(
@@ -889,11 +994,15 @@ export async function getAiringSchedule(days = 7): Promise<ScheduleResult> {
         }
       }
       const data = [...seen.values()].sort((a, b) => a.airingAt - b.airingAt);
-      return { data, available: data.length > 0 };
+      return data.length ? { data, available: true } : null;
     } catch {
-      return { data: [], available: false };
+      return null;
     }
-  }
+  };
+  // Race in parallel (AniList first): a dead AniList must not cost its
+  // full 8s timeout before Jikan is even tried — see raceFirst.
+  const won = await raceFirst([tryAnilist, tryJikan]);
+  return won ?? { data: [], available: false };
 }
 
 export async function getGenres(
