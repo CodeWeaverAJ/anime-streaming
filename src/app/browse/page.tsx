@@ -13,6 +13,7 @@ import {
   type AnimeGenre,
   type ExploreFilters,
 } from "@/lib/api-client";
+import { describeParsed, parseNaturalSearch } from "@/lib/nl-search";
 
 const TYPES = ["TV", "Movie", "OVA", "ONA", "Special"];
 const STATUSES = ["Airing", "Finished", "Upcoming"];
@@ -61,6 +62,8 @@ function BrowseInner() {
   const [total, setTotal] = useState<number | null>(null);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [showFilters, setShowFilters] = useState(false);
+  const [nlInput, setNlInput] = useState("");
+  const [nlNote, setNlNote] = useState<string | null>(null);
   const requestId = useRef(0);
   const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -159,10 +162,28 @@ function BrowseInner() {
   const clearAll = () => {
     setQueryInput("");
     setStudioInput("");
+    setNlInput("");
+    setNlNote(null);
     setSuggestions([]);
     setShowSuggestions(false);
     setPage(1);
     setFilters(emptyFilters());
+  };
+
+  // Natural-language search: "sad romance anime with time travel" ->
+  // filters. The parsed result is shown so the user sees what was used.
+  const applyNatural = () => {
+    const parsed = parseNaturalSearch(nlInput);
+    setNlNote(describeParsed(parsed));
+    if (!parsed.understood.length) return;
+    setPage(1);
+    setFilters((prev) => ({
+      ...emptyFilters(),
+      ...parsed.filters,
+      q: parsed.filters.q ?? prev.q,
+      genreIds: parsed.filters.genreIds ?? prev.genreIds,
+      sort: parsed.filters.sort ?? prev.sort,
+    }));
   };
 
   const activeChips: { label: string; clear: () => void }[] = [];
@@ -246,6 +267,27 @@ function BrowseInner() {
           </ul>
         )}
       </div>
+
+      {/* Natural-language search */}
+      <form
+        className="mt-4 flex flex-col gap-2 sm:flex-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          applyNatural();
+        }}
+      >
+        <input
+          value={nlInput}
+          onChange={(e) => setNlInput(e.target.value)}
+          placeholder="Describe it — e.g. “sad romance anime with time travel”"
+          aria-label="Describe what you want to watch"
+          className="flex-1 rounded-lg border border-[#25283a] bg-[#111321] px-3 py-2.5 text-sm text-white placeholder-[#94a3b8] outline-none focus:border-[#8b5cf6]"
+        />
+        <button type="submit" className="rounded-lg bg-[#22d3ee] px-5 py-2.5 text-sm font-semibold text-black hover:bg-cyan-300">
+          Find it
+        </button>
+      </form>
+      {nlNote && <p className="mt-2 text-xs text-[#94a3b8]">{nlNote}</p>}
 
       {/* Filters */}
       {showFilters && (
