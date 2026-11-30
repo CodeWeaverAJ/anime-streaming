@@ -1,9 +1,11 @@
 // Jikan API (https://api.jikan.moe/v4) — free, public, no key needed.
-// SERVER-SIDE ONLY now (30 Nov 2026): this module is called from the
-// /api/anime/* Route Handlers, never from the browser. The browser calls
-// our own /api/anime/* routes (see src/lib/api-client.ts) because Jikan
-// and AniList are intermittently unreachable directly from the user's
-// phone/network — the server fetches them instead, with route caching.
+// SERVER FIRST, BROWSER SECOND (1 Dec 2026): the /api/anime/* Route
+// Handlers call this module server-side, and the browser calls our own
+// /api/anime/* routes first (see src/lib/api-client.ts). But the Vercel
+// server cannot reach Jikan or AniList at all, while a real user's
+// browser often can — so when a server route answers with mock data,
+// api-client.ts retries these same getters DIRECTLY from the browser as
+// a fallback, and seeds the real results into the Supabase cache.
 // Every fetch below has a mock-data fallback so the page never breaks if
 // the API is down or rate-limited (429).
 // Fallback order: Jikan first, then AniList GraphQL (no key), then the

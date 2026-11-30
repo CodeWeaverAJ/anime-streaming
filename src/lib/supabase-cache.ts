@@ -111,9 +111,9 @@ async function writeRow(
   payload: unknown,
   source: string,
   ttlSeconds: number,
-): Promise<void> {
+): Promise<boolean> {
   const client = getWriteClient();
-  if (!client) return; // No service-role key: writes are a no-op.
+  if (!client) return false; // No service-role key: writes are a no-op.
   try {
     const now = new Date();
     const expires = new Date(now.getTime() + ttlSeconds * 1000);
@@ -128,10 +128,32 @@ async function writeRow(
       },
       { onConflict: keyColumn },
     );
-    if (error) console.error(`[supabase-cache] write failed (${table}):`, error.message);
+    if (error) {
+      console.error(`[supabase-cache] write failed (${table}):`, error.message);
+      return false;
+    }
+    return true;
   } catch (err) {
     console.error(`[supabase-cache] write failed (${table}):`, err);
+    return false;
   }
+}
+
+/**
+ * Browser-seed write for the list cache (POST /api/anime/cache-seed).
+ * Same table/columns as withCache's writes, source "browser-seed", so a
+ * later server read serves these real items instead of the mock while
+ * the upstreams are down. The caller must already have validated that
+ * the payload is real (non-mock) list data — this helper trusts it.
+ * Returns false (never throws) when the service-role key is missing or
+ * the write fails, so the API route can report { saved: 0 } honestly.
+ */
+export async function seedListCache(
+  key: string,
+  payload: unknown,
+  ttlSeconds: number,
+): Promise<boolean> {
+  return writeRow("anime_list_cache", "cache_key", key, payload, "browser-seed", ttlSeconds);
 }
 
 /**

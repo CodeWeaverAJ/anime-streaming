@@ -1,9 +1,10 @@
 // Shared helper for the /api/anime/* Route Handlers.
-// The browser never talks to Jikan / AniList directly any more — it only
-// calls these routes, and the server fetches the upstream APIs (see
-// src/lib/jikan.ts / src/lib/anilist.ts). Responses carry a Cache-Control
-// header so Vercel's CDN caches them per URL, on top of Next's route
-// `revalidate` (see each route.ts).
+// The browser calls these routes first, and only talks to Jikan /
+// AniList directly as a fallback when a route answers with mock data
+// (see src/lib/api-client.ts) — the Vercel server cannot reach either
+// upstream, but a real user's browser often can. Responses carry a
+// Cache-Control header so Vercel's CDN caches them per URL, on top of
+// Next's route `revalidate` (see each route.ts).
 
 export function apiJson(data: unknown, sMaxAge: number): Response {
   return Response.json(data, {
