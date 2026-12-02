@@ -10,6 +10,18 @@
   --color-animyra-text: #f8fafc;
   --color-animyra-muted: #94a3b8;
   --color-animyra-border: #25283a;
+
+  /* Aceternity InfiniteMovingCards: `animate-scroll` utility + keyframes.
+     Duration/direction are set per-instance via --animation-duration /
+     --animation-direction on the scroller element. */
+  --animate-scroll: scroll var(--animation-duration, 40s)
+    var(--animation-direction, forwards) linear infinite;
+
+  @keyframes scroll {
+    to {
+      transform: translate(calc(-50% - 0.5rem));
+    }
+  }
 }
 
 :root {

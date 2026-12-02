@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import AnimeCard from "@/components/AnimeCard";
+import { BackgroundBeams } from "@/components/ui/background-beams";
+import { InfiniteMovingCards } from "@/components/ui/infinite-moving-cards";
+import { TextGenerateEffect } from "@/components/ui/text-generate-effect";
 import { getAnimeById, getSeasonNow, getTopAnime, getTopFiltered, getUpcoming, type Anime } from "@/lib/api-client";
 import { useLibrary } from "@/lib/library";
 import { recommendSimilar } from "@/lib/recommendations";
@@ -31,6 +34,42 @@ function Row({ id, title, subtitle, items, href, isSample }: { id?: string; titl
           <AnimeCard key={a.mal_id} anime={a} index={i} />
         ))}
       </div>
+    </section>
+  );
+}
+
+// Trending uses the Aceternity InfiniteMovingCards marquee instead of the
+// grid Row: same heading / subtitle / Browse all link / Sample badge,
+// but the posters auto-scroll in a loop (pause on hover).
+function TrendingRow({ items, href, isSample }: { items: Anime[]; href?: string; isSample?: boolean }) {
+  if (!items.length) return null;
+  return (
+    <section id="trending" className="mt-10">
+      <div className="mb-4 flex items-end justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-bold text-white">Trending</h2>
+            {isSample && (
+              <span className="rounded-full border border-amber-900 bg-amber-950 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                Sample data
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-[#94a3b8]">Most popular anime right now</p>
+        </div>
+        {href && <Link href={href} className="text-sm text-[#22d3ee] hover:text-white">Browse all →</Link>}
+      </div>
+      <InfiniteMovingCards
+        speed="slow"
+        items={items.map((a) => ({
+          quote: a.title_english ?? a.title,
+          name: a.title_english ?? a.title,
+          title: (a.genres ?? []).map((g) => g.name).join(" · ") || a.type || "Anime",
+          image: a.images.jpg.image_url,
+          score: a.score,
+          href: `/anime/${a.mal_id}`,
+        }))}
+      />
     </section>
   );
 }
@@ -145,13 +184,14 @@ export default function Home() {
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#080910] via-[#080910]/70 to-transparent" />
               <div className="absolute inset-0 bg-gradient-to-r from-[#080910]/90 via-[#080910]/40 to-transparent" />
-              <div className="relative flex min-h-[420px] flex-col justify-end p-6 sm:min-h-[480px] sm:p-10">
+              <div className="relative z-10 flex min-h-[420px] flex-col justify-end p-6 sm:min-h-[480px] sm:p-10">
                 <p className="text-xs font-bold uppercase tracking-widest text-[#22d3ee]">
                   ANIMYRA Originals · Trending this season
                 </p>
-                <h1 className="mt-2 max-w-2xl text-3xl font-extrabold text-white sm:text-5xl">
-                  {hero.title_english ?? hero.title}
-                </h1>
+                <TextGenerateEffect
+                  words={hero.title_english ?? hero.title}
+                  className="mt-2 max-w-2xl text-3xl font-extrabold text-white sm:text-5xl"
+                />
                 <p className="mt-2 text-sm text-[#f8fafc]">
                   {hero.score != null && <>★ {hero.score.toFixed(2)} · </>}
                   {hero.year ?? ""} · {hero.episodes ? `${hero.episodes} episodes` : "—"} ·{" "}
@@ -189,6 +229,12 @@ export default function Home() {
               </div>
             </motion.div>
           </AnimatePresence>
+          {/* Aceternity beams: the hero poster is full-bleed and opaque, so
+              beams placed strictly behind it would be invisible. They sit
+              above the poster but below the text/buttons (content div is
+              z-10, beams are pointer-events-none), so every control stays
+              clickable. */}
+          <BackgroundBeams className="pointer-events-none" />
           {/* Manual swipe controls: the hero auto-advances, but the viewer
               must be able to move it themselves — big thumb-friendly
               arrows, always visible on mobile and desktop. */}
@@ -227,7 +273,7 @@ export default function Home() {
         <p className="mt-10 text-center text-[#94a3b8]">Loading anime…</p>
       ) : (
         <>
-          <Row id="trending" title="Trending" subtitle="Most popular anime right now" items={top.slice(0, 12)} href="/browse" isSample={mockFlags.top} />
+          <TrendingRow items={top.slice(0, 12)} href="/browse" isSample={mockFlags.top} />
 
           {/* Continue Watching — from your library (Supabase when signed in, browser when signed out) */}
           <section className="mt-10">
@@ -262,8 +308,7 @@ export default function Home() {
             )}
           </section>
 
-          <Row id="latest" title="Latest Episodes" subtitle="Currently airing — new episodes as they are listed" items={airing} href="/schedule" isSample={mockFlags.airing} />
-          <Row id="season" title="Popular This Season" subtitle="What everyone is watching this season" items={season} href="/browse" isSample={mockFlags.season} />
+          <Row id="latest" title="Latest Episodes" subtitle="Currently airing — new episodes as they are listed" items={airing} href="/schedule" isSample={mockFlags.airing} />          <Row id="season" title="Popular This Season" subtitle="What everyone is watching this season" items={season} href="/browse" isSample={mockFlags.season} />
           <Row id="top-rated" title="Top Rated" subtitle="Highest-scored anime of all time" items={[...top].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 12)} href="/browse" isSample={mockFlags.top} />
           <Row id="recommended" title="Recommended For You" subtitle={watchlist.length ? "Based on your library — weighted similarity" : "Based on top-rated anime — add to your library for personal picks"} items={recommended} href="/ai" isSample={mockFlags.top} />
           <Row id="movies" title="Movies / Specials" subtitle="Anime movies and specials" items={movies} href="/movies" isSample={mockFlags.movies} />
