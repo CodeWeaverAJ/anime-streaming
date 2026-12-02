@@ -134,11 +134,12 @@ export default function Home() {
 
   const heroes = (season.length ? season : top).slice(0, 5);
   const hero = heroes[heroIndex % Math.max(heroes.length, 1)];
-  // Manual hero control (swipe / arrows / dots) also restarts the
+  // Manual hero control (swipe / drag / dots) also restarts the
   // auto-advance timer, so the carousel does not jump away right after
   // the viewer picked a slide.
   const [heroNonce, setHeroNonce] = useState(0);
-  const touchStartX = useRef<number | null>(null);
+  const dragStartX = useRef<number | null>(null);
+  const heroDragged = useRef(false);
   const goHero = (next: number) => {
     if (heroes.length < 1) return;
     setHeroIndex(((next % heroes.length) + heroes.length) % heroes.length);
@@ -147,7 +148,8 @@ export default function Home() {
 
   useEffect(() => {
     if (heroes.length < 2) return;
-    const timer = setInterval(() => setHeroIndex((i) => (i + 1) % heroes.length), 6000);
+    // Slow auto-advance, always running — no arrows on screen.
+    const timer = setInterval(() => setHeroIndex((i) => (i + 1) % heroes.length), 8000);
     return () => clearInterval(timer);
   }, [heroes.length, heroNonce]);
 
@@ -157,15 +159,30 @@ export default function Home() {
       {hero && (
         <section
           className="relative mt-6 touch-pan-y overflow-hidden rounded-2xl border border-[#25283a] bg-[#111321]"
-          onTouchStart={(e) => {
-            touchStartX.current = e.touches[0].clientX;
+          onPointerDown={(e) => {
+            dragStartX.current = e.clientX;
+            heroDragged.current = false;
           }}
-          onTouchEnd={(e) => {
-            if (touchStartX.current == null) return;
-            const dx = e.changedTouches[0].clientX - touchStartX.current;
-            touchStartX.current = null;
+          onPointerMove={(e) => {
+            if (dragStartX.current != null && Math.abs(e.clientX - dragStartX.current) > 10) {
+              heroDragged.current = true;
+            }
+          }}
+          onPointerUp={(e) => {
+            if (dragStartX.current == null) return;
+            const dx = e.clientX - dragStartX.current;
+            dragStartX.current = null;
             if (Math.abs(dx) < 50) return; // short tap / wobble, not a swipe
             goHero(heroIndex + (dx < 0 ? 1 : -1));
+          }}
+          onClickCapture={(e) => {
+            // A drag that ends on Watch Now / Details / a dot must not
+            // also fire that link — only a real tap may.
+            if (heroDragged.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              heroDragged.current = false;
+            }
           }}
         >
           <AnimatePresence mode="wait">
@@ -235,29 +252,9 @@ export default function Home() {
               z-10, beams are pointer-events-none), so every control stays
               clickable. */}
           <BackgroundBeams className="pointer-events-none" />
-          {/* Manual swipe controls: the hero auto-advances, but the viewer
-              must be able to move it themselves — big thumb-friendly
-              arrows, always visible on mobile and desktop. */}
-          {heroes.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() => goHero(heroIndex - 1)}
-                aria-label="Previous featured anime"
-                className="absolute left-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-2xl font-bold leading-none text-white backdrop-blur hover:bg-black/70"
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                onClick={() => goHero(heroIndex + 1)}
-                aria-label="Next featured anime"
-                className="absolute right-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-2xl font-bold leading-none text-white backdrop-blur hover:bg-black/70"
-              >
-                ›
-              </button>
-            </>
-          )}
+          {/* No arrows on the hero: it auto-advances slowly on its own,
+              and the viewer slides it by swiping (touch) or dragging
+              (mouse) either side, or tapping the dots below. */}
         </section>
       )}
 

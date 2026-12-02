@@ -28,6 +28,14 @@ export const InfiniteMovingCards = ({
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const scrollerRef = React.useRef<HTMLUListElement>(null);
+  // Manual drag: the marquee auto-scrolls slowly on its own (no arrows),
+  // but the viewer can grab it and pull it either side. While dragging
+  // the animation pauses and the strip follows the finger / mouse; on
+  // release it eases back and the auto-scroll resumes.
+  const [dragging, setDragging] = React.useState(false);
+  const [dragOffset, setDragOffset] = React.useState(0);
+  const dragStartX = React.useRef<number | null>(null);
+  const marqueeDragged = React.useRef(false);
 
   useEffect(() => {
     addAnimation();
@@ -78,13 +86,48 @@ export const InfiniteMovingCards = ({
   return (
     <div
       ref={containerRef}
+      onPointerDown={(e) => {
+        dragStartX.current = e.clientX;
+        marqueeDragged.current = false;
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        if (dragStartX.current == null) return;
+        const dx = e.clientX - dragStartX.current;
+        if (Math.abs(dx) > 10) marqueeDragged.current = true;
+        // Small pull in either direction — the strip is a loop, so a
+        // short drag is enough to peek at the next / previous cards.
+        setDragOffset(Math.max(-160, Math.min(160, dx)));
+      }}
+      onPointerUp={() => {
+        dragStartX.current = null;
+        setDragging(false);
+        setDragOffset(0);
+      }}
+      onPointerLeave={() => {
+        if (dragStartX.current == null) return;
+        dragStartX.current = null;
+        setDragging(false);
+        setDragOffset(0);
+      }}
+      onClickCapture={(e) => {
+        // A drag ending on a poster must not also open that anime.
+        if (marqueeDragged.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          marqueeDragged.current = false;
+        }
+      }}
+      style={{ transform: `translateX(${dragOffset}px)` }}
       className={cn(
-        "scroller relative z-20 max-w-7xl overflow-hidden [mask-image:linear-gradient(to_right,transparent,white_20%,white_80%,transparent)]",
+        "scroller relative z-20 max-w-7xl touch-pan-y cursor-grab overflow-hidden select-none [mask-image:linear-gradient(to_right,transparent,white_20%,white_80%,transparent)]",
+        dragging ? "cursor-grabbing" : "transition-transform duration-300 ease-out",
         className,
       )}
     >
       <ul
         ref={scrollerRef}
+        style={{ animationPlayState: dragging ? "paused" : undefined }}
         className={cn(
           "flex w-max min-w-full shrink-0 flex-nowrap gap-4 py-4",
           start && "animate-scroll",
