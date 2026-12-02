@@ -41,9 +41,13 @@ function subscribe(cb: () => void): () => void {
   };
 }
 
+const EMPTY_NOTIFICATIONS: AppNotification[] = [];
+
 function load(): AppNotification[] {
   if (cached !== null) return cached;
-  if (typeof window === "undefined") return [];
+  // Server snapshot must be a stable reference too (same
+  // useSyncExternalStore rule as the library store).
+  if (typeof window === "undefined") return EMPTY_NOTIFICATIONS;
   try {
     cached = JSON.parse(localStorage.getItem(KEY) ?? "[]") as AppNotification[];
   } catch {

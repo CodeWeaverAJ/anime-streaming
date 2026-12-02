@@ -69,8 +69,15 @@ function subscribe(cb: () => void): () => void {
 }
 
 function getSnapshot(): LibraryItem[] {
-  return cached ?? [];
+  // Must return a STABLE reference while unloaded: a fresh `[]` on
+  // every call makes useSyncExternalStore think the snapshot changed
+  // on every render, which React turns into an infinite update loop
+  // (error #185) the moment anything re-renders — e.g. the hero
+  // auto-advance tick — before the library finishes loading.
+  return cached ?? EMPTY_ITEMS;
 }
+
+const EMPTY_ITEMS: LibraryItem[] = [];
 
 // --- local storage ---
 

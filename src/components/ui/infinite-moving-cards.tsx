@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 
 export const InfiniteMovingCards = ({
   items,
@@ -27,33 +27,26 @@ export const InfiniteMovingCards = ({
   className?: string;
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const scrollerRef = React.useRef<HTMLUListElement>(null);
-  const [start, setStart] = useState(false);
+  // The list is rendered DOUBLED declaratively (not cloned with
+  // cloneNode): React owns all the nodes, so a later re-render can
+  // never strip the second copy out from under the auto-scroll loop.
   // Auto-scroll runs by moving scrollLeft, not a CSS animation — so a
   // manual swipe / drag actually moves the strip and it STAYS where the
   // viewer left it, then the auto-scroll resumes from there a few
-  // seconds later. The list is duplicated, so wrapping at the halfway
-  // point is seamless.
+  // seconds later. The duplicated list makes wrapping at the halfway
+  // point seamless.
+  const doubled = [...items, ...items];
   const pausedRef = useRef(false);
   const resumeAtRef = useRef(0);
+  // Fractional scroll position, kept in a ref: assigning
+  // `el.scrollLeft += 0.45` every frame does NOT accumulate — the
+  // browser snaps each tiny write back to a whole pixel, so the strip
+  // never moves. Accumulate the fraction here and write the total.
+  const posRef = useRef(0);
   const mouseDragRef = useRef<{ startX: number; startScroll: number } | null>(null);
   const draggedRef = useRef(false);
 
   useEffect(() => {
-    if (containerRef.current && scrollerRef.current) {
-      const scrollerContent = Array.from(scrollerRef.current.children);
-      scrollerContent.forEach((item) => {
-        const duplicatedItem = item.cloneNode(true);
-        if (scrollerRef.current) {
-          scrollerRef.current.appendChild(duplicatedItem);
-        }
-      });
-      setStart(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!start) return;
     let raf = 0;
     const step = () => {
       const el = containerRef.current;
@@ -62,20 +55,22 @@ export const InfiniteMovingCards = ({
           speed === "fast" ? 1.1 : speed === "normal" ? 0.7 : 0.45;
         const half = el.scrollWidth / 2;
         if (half > 0) {
-          if (direction === "left") {
-            el.scrollLeft += pxPerFrame;
-            if (el.scrollLeft >= half) el.scrollLeft -= half;
-          } else {
-            el.scrollLeft -= pxPerFrame;
-            if (el.scrollLeft <= 0) el.scrollLeft += half;
+          // If the viewer moved the strip by hand (touch scroll /
+          // mouse drag), adopt their position before continuing.
+          if (Math.abs(el.scrollLeft - posRef.current) > 2) {
+            posRef.current = el.scrollLeft;
           }
+          posRef.current += direction === "left" ? pxPerFrame : -pxPerFrame;
+          if (posRef.current >= half) posRef.current -= half;
+          if (posRef.current < 0) posRef.current += half;
+          el.scrollLeft = posRef.current;
         }
       }
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [start, direction, speed]);
+  }, [direction, speed]);
 
   const pauseAuto = (resumeDelayMs: number) => {
     pausedRef.current = true;
@@ -103,6 +98,7 @@ export const InfiniteMovingCards = ({
         if (e.pointerType === "mouse") {
           const el = containerRef.current;
           if (!el) return;
+          posRef.current = el.scrollLeft;
           mouseDragRef.current = { startX: e.clientX, startScroll: el.scrollLeft };
           e.currentTarget.setPointerCapture(e.pointerId);
         }
@@ -140,11 +136,8 @@ export const InfiniteMovingCards = ({
         className,
       )}
     >
-      <ul
-        ref={scrollerRef}
-        className="flex w-max min-w-full shrink-0 flex-nowrap gap-4 py-4"
-      >
-        {items.map((item, idx) => (
+      <ul className="flex w-max min-w-full shrink-0 flex-nowrap gap-4 py-4">
+        {doubled.map((item, idx) => (
           <li
             key={item.name + idx}
             className={
