@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 export const InfiniteMovingCards = ({
   items,
@@ -28,111 +28,121 @@ export const InfiniteMovingCards = ({
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const scrollerRef = React.useRef<HTMLUListElement>(null);
-  // Manual drag: the marquee auto-scrolls slowly on its own (no arrows),
-  // but the viewer can grab it and pull it either side. While dragging
-  // the animation pauses and the strip follows the finger / mouse; on
-  // release it eases back and the auto-scroll resumes.
-  const [dragging, setDragging] = React.useState(false);
-  const [dragOffset, setDragOffset] = React.useState(0);
-  const dragStartX = React.useRef<number | null>(null);
-  const marqueeDragged = React.useRef(false);
+  const [start, setStart] = useState(false);
+  // Auto-scroll runs by moving scrollLeft, not a CSS animation — so a
+  // manual swipe / drag actually moves the strip and it STAYS where the
+  // viewer left it, then the auto-scroll resumes from there a few
+  // seconds later. The list is duplicated, so wrapping at the halfway
+  // point is seamless.
+  const pausedRef = useRef(false);
+  const resumeAtRef = useRef(0);
+  const mouseDragRef = useRef<{ startX: number; startScroll: number } | null>(null);
+  const draggedRef = useRef(false);
 
   useEffect(() => {
-    addAnimation();
-  }, []);
-  const [start, setStart] = useState(false);
-  function addAnimation() {
     if (containerRef.current && scrollerRef.current) {
       const scrollerContent = Array.from(scrollerRef.current.children);
-
       scrollerContent.forEach((item) => {
         const duplicatedItem = item.cloneNode(true);
         if (scrollerRef.current) {
           scrollerRef.current.appendChild(duplicatedItem);
         }
       });
-
-      getDirection();
-      getSpeed();
       setStart(true);
     }
-  }
-  const getDirection = () => {
-    if (containerRef.current) {
-      if (direction === "left") {
-        containerRef.current.style.setProperty(
-          "--animation-direction",
-          "forwards",
-        );
-      } else {
-        containerRef.current.style.setProperty(
-          "--animation-direction",
-          "reverse",
-        );
+  }, []);
+
+  useEffect(() => {
+    if (!start) return;
+    let raf = 0;
+    const step = () => {
+      const el = containerRef.current;
+      if (el && !pausedRef.current && Date.now() >= resumeAtRef.current) {
+        const pxPerFrame =
+          speed === "fast" ? 1.1 : speed === "normal" ? 0.7 : 0.45;
+        const half = el.scrollWidth / 2;
+        if (half > 0) {
+          if (direction === "left") {
+            el.scrollLeft += pxPerFrame;
+            if (el.scrollLeft >= half) el.scrollLeft -= half;
+          } else {
+            el.scrollLeft -= pxPerFrame;
+            if (el.scrollLeft <= 0) el.scrollLeft += half;
+          }
+        }
       }
-    }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [start, direction, speed]);
+
+  const pauseAuto = (resumeDelayMs: number) => {
+    pausedRef.current = true;
+    resumeAtRef.current = Date.now() + resumeDelayMs;
   };
-  const getSpeed = () => {
-    if (containerRef.current) {
-      if (speed === "fast") {
-        containerRef.current.style.setProperty("--animation-duration", "20s");
-      } else if (speed === "normal") {
-        containerRef.current.style.setProperty("--animation-duration", "40s");
-      } else {
-        containerRef.current.style.setProperty("--animation-duration", "80s");
-      }
-    }
+  const resumeAutoSoon = () => {
+    // Let go: stay paused a moment, then auto-scroll resumes from
+    // wherever the viewer left the strip.
+    pausedRef.current = false;
+    resumeAtRef.current = Date.now() + 3000;
   };
+
   return (
     <div
       ref={containerRef}
+      onMouseEnter={() => {
+        if (pauseOnHover) pausedRef.current = true;
+      }}
+      onMouseLeave={() => {
+        if (pauseOnHover && !mouseDragRef.current) pausedRef.current = false;
+      }}
       onPointerDown={(e) => {
-        dragStartX.current = e.clientX;
-        marqueeDragged.current = false;
-        setDragging(true);
+        draggedRef.current = false;
+        pauseAuto(10_000);
+        if (e.pointerType === "mouse") {
+          const el = containerRef.current;
+          if (!el) return;
+          mouseDragRef.current = { startX: e.clientX, startScroll: el.scrollLeft };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
+        // Touch uses the browser's native horizontal scroll (the strip
+        // is overflow-x-auto), so no custom drag math is needed there.
       }}
       onPointerMove={(e) => {
-        if (dragStartX.current == null) return;
-        const dx = e.clientX - dragStartX.current;
-        if (Math.abs(dx) > 10) marqueeDragged.current = true;
-        // Small pull in either direction — the strip is a loop, so a
-        // short drag is enough to peek at the next / previous cards.
-        setDragOffset(Math.max(-160, Math.min(160, dx)));
+        const drag = mouseDragRef.current;
+        const el = containerRef.current;
+        if (!drag || !el) return;
+        const dx = e.clientX - drag.startX;
+        if (Math.abs(dx) > 10) draggedRef.current = true;
+        el.scrollLeft = drag.startScroll - dx;
       }}
       onPointerUp={() => {
-        dragStartX.current = null;
-        setDragging(false);
-        setDragOffset(0);
+        mouseDragRef.current = null;
+        resumeAutoSoon();
       }}
-      onPointerLeave={() => {
-        if (dragStartX.current == null) return;
-        dragStartX.current = null;
-        setDragging(false);
-        setDragOffset(0);
+      onPointerCancel={() => {
+        mouseDragRef.current = null;
+        resumeAutoSoon();
       }}
+      onTouchStart={() => pauseAuto(10_000)}
+      onTouchEnd={() => resumeAutoSoon()}
       onClickCapture={(e) => {
-        // A drag ending on a poster must not also open that anime.
-        if (marqueeDragged.current) {
+        // A drag / swipe ending on a poster must not also open it.
+        if (draggedRef.current) {
           e.preventDefault();
           e.stopPropagation();
-          marqueeDragged.current = false;
+          draggedRef.current = false;
         }
       }}
-      style={{ transform: `translateX(${dragOffset}px)` }}
       className={cn(
-        "scroller relative z-20 max-w-7xl touch-pan-y cursor-grab overflow-hidden select-none [mask-image:linear-gradient(to_right,transparent,white_20%,white_80%,transparent)]",
-        dragging ? "cursor-grabbing" : "transition-transform duration-300 ease-out",
+        "scroller relative z-20 max-w-7xl cursor-grab overflow-x-auto select-none [touch-action:pan-x_pan-y] [mask-image:linear-gradient(to_right,transparent,white_20%,white_80%,transparent)] [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
         className,
       )}
     >
       <ul
         ref={scrollerRef}
-        style={{ animationPlayState: dragging ? "paused" : undefined }}
-        className={cn(
-          "flex w-max min-w-full shrink-0 flex-nowrap gap-4 py-4",
-          start && "animate-scroll",
-          pauseOnHover && "hover:[animation-play-state:paused]",
-        )}
+        className="flex w-max min-w-full shrink-0 flex-nowrap gap-4 py-4"
       >
         {items.map((item, idx) => (
           <li
@@ -144,12 +154,13 @@ export const InfiniteMovingCards = ({
             }
           >
             {item.image ? (
-              <Link href={item.href ?? "#"} className="block">
+              <Link href={item.href ?? "#"} className="block" draggable={false}>
                 <div className="relative aspect-[3/4] overflow-hidden bg-[#191d30]">
                   <img
                     src={item.image}
                     alt={item.name}
                     loading="lazy"
+                    draggable={false}
                     className="h-full w-full object-cover"
                   />
                   {item.score != null && (

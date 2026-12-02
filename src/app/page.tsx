@@ -134,24 +134,32 @@ export default function Home() {
 
   const heroes = (season.length ? season : top).slice(0, 5);
   const hero = heroes[heroIndex % Math.max(heroes.length, 1)];
-  // Manual hero control (swipe / drag / dots) also restarts the
-  // auto-advance timer, so the carousel does not jump away right after
-  // the viewer picked a slide.
-  const [heroNonce, setHeroNonce] = useState(0);
+  // Manual hero control (swipe / drag / dots) only records the time of
+  // the last move — the auto-advance timer itself is one stable
+  // interval that never gets torn down by a manual swipe, so it can
+  // never get stuck stopped after the viewer slides it by hand.
+  const lastHeroMove = useRef(Date.now());
   const dragStartX = useRef<number | null>(null);
   const heroDragged = useRef(false);
   const goHero = (next: number) => {
     if (heroes.length < 1) return;
     setHeroIndex(((next % heroes.length) + heroes.length) % heroes.length);
-    setHeroNonce((n) => n + 1);
+    lastHeroMove.current = Date.now();
   };
 
   useEffect(() => {
     if (heroes.length < 2) return;
     // Slow auto-advance, always running — no arrows on screen.
-    const timer = setInterval(() => setHeroIndex((i) => (i + 1) % heroes.length), 8000);
+    // Checks once a second and advances only when 8s have passed
+    // since the last manual or automatic move.
+    lastHeroMove.current = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - lastHeroMove.current < 8000) return;
+      lastHeroMove.current = Date.now();
+      setHeroIndex((i) => (i + 1) % heroes.length);
+    }, 1000);
     return () => clearInterval(timer);
-  }, [heroes.length, heroNonce]);
+  }, [heroes.length]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16">
@@ -162,6 +170,9 @@ export default function Home() {
           onPointerDown={(e) => {
             dragStartX.current = e.clientX;
             heroDragged.current = false;
+            // Capture the pointer so the matching pointerup is delivered
+            // to this section even if the finger drifts off it mid-swipe.
+            e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
             if (dragStartX.current != null && Math.abs(e.clientX - dragStartX.current) > 10) {
@@ -174,6 +185,9 @@ export default function Home() {
             dragStartX.current = null;
             if (Math.abs(dx) < 50) return; // short tap / wobble, not a swipe
             goHero(heroIndex + (dx < 0 ? 1 : -1));
+          }}
+          onPointerCancel={() => {
+            dragStartX.current = null;
           }}
           onClickCapture={(e) => {
             // A drag that ends on Watch Now / Details / a dot must not
